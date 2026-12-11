@@ -1,0 +1,72 @@
+.assistant {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 2147483647;
+  display: grid;
+  justify-items: end;
+  gap: 12px;
+  color: #eef4ff;
+  font: 14px/1.5 system-ui, sans-serif;
+  pointer-events: none;
+}
+
+.panel {
+  box-sizing: border-box;
+  width: min(270px, calc(100vw - 32px));
+  padding: 16px;
+  border: 1px solid #485877;
+  border-radius: 16px;
+  background: #17233b;
+  box-shadow: 0 12px 28px #10192d38;
+  pointer-events: auto;
+}
+
+.panel h2 {
+  margin: 0 0 4px;
+  font-size: 16px;
+}
+
+.panel p {
+  margin: 0;
+  color: #c4d2ee;
+}
+
+.character {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  border: 2px solid #23365c;
+  border-radius: 47% 53% 48% 52% / 59% 49% 51% 41%;
+  background: #a9c9ff;
+  box-shadow: 0 6px 15px #10192d35;
+  color: #17233b;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.character:hover,
+.character[aria-expanded='true'] {
+  background: #c5dcff;
+}
+
+.character:focus-visible {
+  outline: 2px solid #2363cd;
+  outline-offset: 4px;
+}
+
+.face {
+  display: flex;
+  gap: 10px;
+}
+
+.face::before,
+.face::after {
+  width: 5px;
+  height: 9px;
+  border-radius: 50%;
+  background: currentColor;
+  content: '';
+}

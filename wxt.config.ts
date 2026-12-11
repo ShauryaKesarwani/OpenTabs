@@ -5,6 +5,7 @@ export default defineConfig({
   manifest: ({ browser }) => ({
     name: 'OpenTabs',
     description: 'A local-first browser assistant.',
+    permissions: ['contextMenus', 'storage'],
     ...(browser === 'firefox' && {
       browser_specific_settings: {
         gecko: {
