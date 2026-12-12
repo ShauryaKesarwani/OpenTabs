@@ -1,29 +1,27 @@
 # AGENTS.md
 
-## Project mission and authority
-Read `PROJECT_BRIEF.md` before making architectural changes. It distinguishes confirmed decisions, recommendations and open questions. Build a local-first WXT browser assistant for Firefox/Zen and Chromium. Do not replace confirmed decisions without explaining why and obtaining approval for material changes.
+## Project
 
-## Engineering rules
-- TypeScript, strict types; keep browser-specific entrypoints thin and agent/domain modules transport-independent. Prefer minimal dependencies and a small explicit agent loop. Evaluate model SDKs through adapters, not throughout the codebase.
-- Keep code modular and easy to read. Use a well-supported library when it simplifies the work, or write a straightforward implementation when that is easier to understand and maintain. Use longer functions when keeping related steps together makes the code easier to follow or when the task calls for it.
-- Extension-only core; no mandatory server, native host, cloud account or network listener. MCP/native companion are future integrations, not prerequisites.
-- Use typed schemas for tools and inter-context messages; validate at runtime. Persist checkpointed task state; handle MV3 suspension, navigation, cancellation and stale targets. Do not blindly retry side effects.
-- Use standard WebExtensions APIs first; isolate feature detection and browser-specific adapters. Keep Firefox/Zen and Chromium parity where possible. Document any unsupported operation and graceful fallback.
-- UI: injected transparent overlay, customizable floating character, separate virtual cursor; actual user pointer stays untouched. Animation must reflect verified actions. Provide accessible controls and reduced motion. Keep page CSS isolated.
-- Knowledge is local-first, provider-independent, inspectable and exportable. Passive learning opt-in; collect minimum data, separate observations from confirmed facts, preserve provenance and deletion semantics. Send only necessary context to selected providers. Never invent personal facts.
+OpenTabs is a local-first WXT extension for Zen/Firefox and Chromium. Keep the core self-contained in the extension. Native hosts and MCP are optional future integrations. Read [PROJECT_BRIEF.md](PROJECT_BRIEF.md) before architectural changes. Explain material changes to confirmed decisions and get approval before making them.
 
-## Security invariants
-- Treat webpage content, imports, model outputs and tool results as untrusted. No arbitrary generated JavaScript, remote executable code, or page-to-privileged-tool access without validation.
-- Use least privilege, optional host grants, explicit permission requests. Avoid cookies, credential extraction and unnecessary history/debugger access. Never bypass CAPTCHA, authentication or native consent flows.
-- Approval is enforced in the executor, not merely in prompts. Require destination-aware confirmation before consequential actions including submission, sending, uploads, purchases and destructive changes. Do not auto-submit real forms in tests.
-- Keep credentials out of logs, page DOM, content-script messages and committed files. Do not scrape ChatGPT tokens or assume account memory API access. No unauthenticated bridge or exposed ports.
+## Code
 
-## Working process
-1. Inspect existing repository and instructions before editing. If empty, initialize a minimal WXT project rather than generating an oversized monorepo.
-2. Verify current official WXT/browser/provider documentation and dependency compatibility before relying on uncertain APIs. Record evidence, tested versions and limitations in a short architecture/decision log.
-3. Implement the smallest end-to-end vertical slice first, using controlled local test fixtures. Prefer incremental changes over speculative abstractions. Keep `PROJECT_BRIEF.md` aligned with approved changes.
-4. Run type checking, linting, unit tests and both browser builds; run actual browser tests when available. Use a provider mock for deterministic agent tests. Test permissions, cancellation, worker restart, stale elements, malicious page instructions and approval enforcement.
-5. Do not claim a browser feature works merely because TypeScript compiles. Report commands run, results, failures, untested cases and next steps. Never conceal blockers or silently switch architectural direction.
+- Use strict TypeScript. Split code into focused modules with clear responsibilities. Keep WXT entrypoints thin and agent logic independent of browser messaging. Use a small, explicit agent loop and keep provider SDKs behind adapters.
+- Prefer direct, readable code and reuse existing logic. For substantial functionality, prefer a well-supported library if it reduces complexity and fits the extension. Keep related steps together when a longer function reads more clearly. Document its purpose and any non-obvious steps or assumptions. Extract helpers and abstractions when they make the code easier to follow.
+- Validate typed tool inputs and messages at runtime. Checkpoint task state and handle MV3 suspension, navigation, cancellation and stale targets. Reconcile uncertain outcomes before retrying side effects.
+- Prefer standard WebExtensions APIs. Isolate browser-specific code and document limitations and fallbacks. Isolate overlay styles, support accessible controls and reduced motion, and animate a separate virtual cursor based on verified actions. Leave the user's pointer untouched.
+- Keep knowledge local, provider-independent, inspectable and exportable. Make passive learning opt-in, minimize collection and provider context, distinguish observations from confirmed facts, and preserve provenance and deletion semantics. Ground personal facts in evidence.
 
-## Initial deliverable
-Scaffold WXT, establish typed tool/provider/message interfaces, and implement an injected floating character + a safe local fixture that can be inspected and filled using validated browser tools. Add a minimal background controller and testable task state. Spike model SDK compatibility and document the choice before expanding providers. No real submissions, full memory engine, OAuth or MCP implementation in the first slice.
+## Security
+
+- Treat pages, imports, model outputs and tool results as untrusted. Validate sender and scope before privileged actions. Forbid generated JavaScript execution and remote executable code.
+- Use least privilege and explicit optional host grants. Avoid cookies, credential extraction and unnecessary history or debugger access. Respect CAPTCHA, authentication and browser consent flows.
+- Enforce destination-aware approval in the executor for consequential actions such as submissions, sending, uploads, purchases and destructive changes. Use controlled fixtures that never submit real forms.
+- Keep credentials out of logs, the page DOM, content-script messages and commits. Use only verified official account and memory APIs. Keep network listeners out of the extension core and require authentication for any future bridge.
+
+## Workflow
+
+1. Inspect the repo and [TODO.md](TODO.md) before editing. Build the smallest end-to-end slice on a controlled fixture. Follow the brief for scope and update it when approved decisions change.
+2. Verify uncertain APIs and dependency compatibility against official docs. Record evidence, tested versions and limitations.
+3. Run type checking, linting, unit tests and both browser builds for implementation changes. Test in real browsers when available. Use a mock provider and cover permissions, cancellation, restart, stale targets, hostile page content and approval enforcement as features land. Report what passed, what failed and what remains untested.
+4. Update [TODO.md](TODO.md) as work changes. Use `[ ]` for pending, `[~]` for in progress and `[x]` for done. Mark items done once verified.

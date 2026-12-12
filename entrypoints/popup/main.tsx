@@ -20,6 +20,22 @@ const statusText = {
 function Popup() {
   const [status, setStatus] = useState<keyof typeof statusText>('idle');
 
+  const [launchStatus, setLaunchStatus] = useState('');
+
+  async function launchAssistant() {
+    setLaunchStatus('Opening…');
+    try {
+      const result = await browser.runtime.sendMessage({ type: 'launch-assistant' });
+      if (result?.opened === true) {
+        window.close();
+        return;
+      }
+    } catch {
+      // Show the same fallback if the active tab could not be reached.
+    }
+    setLaunchStatus('Open a regular web page and try again.');
+  }
+
   async function checkBackground() {
     setStatus('checking');
     try {
@@ -34,6 +50,9 @@ function Popup() {
   return (
     <main>
       <h1>OpenTabs</h1>
+      <button type="button" onClick={() => void launchAssistant()}>Open assistant</button>
+      <button type="button" onClick={() => void browser.runtime.openOptionsPage()}>Settings</button>
+      <p role="status">{launchStatus}</p>
       <button type="button" onClick={checkBackground} disabled={status === 'checking'}>
         Check background
       </button>

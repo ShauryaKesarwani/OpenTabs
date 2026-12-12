@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { getAssistantVisibility, setAssistantVisibility } from '../../src/settings/assistant-visibility';
+import { ProviderSettingsForm } from './ProviderSettingsForm';
 import './style.css';
 
 function Settings() {
@@ -32,12 +33,13 @@ function Settings() {
   return (
     <main>
       <h1>OpenTabs Settings</h1>
-      <label>
+      <label className="visibility-setting">
         <input type="checkbox" checked={visible === true} disabled={visible === null || saving}
           onChange={(event) => void save(event.currentTarget.checked)} />
         Show the floating character on the test page
       </label>
       <p role="status">{status}</p>
+      <ProviderSettingsForm />
     </main>
   );
 }

@@ -1,3 +1,5 @@
+@import "tailwindcss";
+
 .assistant {
   position: fixed;
   right: 16px;
@@ -9,27 +11,6 @@
   color: #eef4ff;
   font: 14px/1.5 system-ui, sans-serif;
   pointer-events: none;
-}
-
-.panel {
-  box-sizing: border-box;
-  width: min(270px, calc(100vw - 32px));
-  padding: 16px;
-  border: 1px solid #485877;
-  border-radius: 16px;
-  background: #17233b;
-  box-shadow: 0 12px 28px #10192d38;
-  pointer-events: auto;
-}
-
-.panel h2 {
-  margin: 0 0 4px;
-  font-size: 16px;
-}
-
-.panel p {
-  margin: 0;
-  color: #c4d2ee;
 }
 
 .character {
@@ -69,4 +50,22 @@
   border-radius: 50%;
   background: currentColor;
   content: '';
+}
+
+.chat-panel {
+  width: min(370px, calc(100vw - 32px));
+  max-height: calc(100dvh - 96px);
+  overflow: auto;
+  pointer-events: auto;
+  color-scheme: dark;
+}
+
+.chat-panel[hidden] {
+  display: none;
+}
+
+@layer components {
+  .chat-button {
+    @apply rounded-md border border-slate-600 bg-slate-800 px-3 py-1.5 text-sm font-medium hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50;
+  }
 }

@@ -14,16 +14,19 @@
     "build:firefox": "wxt build -b firefox --mv3",
     "typecheck": "tsc --noEmit",
     "lint:firefox": "web-ext lint --source-dir .output/firefox-mv3",
-    "postinstall": "wxt prepare"
+    "postinstall": "wxt prepare",
+    "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test tests/*.test.mjs"
   },
   "dependencies": {
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@wxt-dev/module-react": "^1.2.2",
+    "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",
     "vite": "^8.4.2",
     "web-ext": "10.8.0",

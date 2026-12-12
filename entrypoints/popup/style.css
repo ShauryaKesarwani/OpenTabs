@@ -21,3 +21,10 @@ p {
 button {
   font: inherit;
 }
+
+button {
+  display: block;
+  width: 100%;
+  margin-block: 0.375rem;
+  padding: 0.375rem 0.625rem;
+}
