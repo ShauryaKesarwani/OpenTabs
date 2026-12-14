@@ -10,7 +10,7 @@
     "dev": "wxt",
     "dev:firefox": "wxt -b firefox --mv3 -c wxt.current-profile.config.ts",
     "dev:firefox:temp": "wxt -b firefox --mv3",
-    "fixture": "vite tests/fixtures --host 127.0.0.1 --port 4173 --strictPort",
+    "fixture": "node scripts/fixture.mjs",
     "build": "wxt build",
     "build:firefox": "wxt build -b firefox --mv3",
     "typecheck": "tsc --noEmit",

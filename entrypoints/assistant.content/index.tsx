@@ -3,8 +3,11 @@ import { browser } from 'wxt/browser';
 import { createShadowRootUi } from 'wxt/utils/content-script-ui/shadow-root';
 import { defineContentScript } from 'wxt/utils/define-content-script';
 import { openAssistantMessage } from '../../src/protocol/assistant';
+import { createDemoFormHandler } from '../../src/browser/demo-form';
+import { isDemoFixture, isDemoMessage } from '../../src/protocol/demo-form';
 import { getAssistantVisibility } from '../../src/settings/assistant-visibility';
 import { FloatingAssistant } from '../../src/ui/FloatingAssistant';
+import { createDemoFeedback } from '../../src/ui/demo-feedback';
 import styles from './style.css?inline';
 
 export default defineContentScript({
@@ -13,10 +16,22 @@ export default defineContentScript({
   main(ctx) {
     let mounting: Promise<void> | undefined;
     let root: ReturnType<typeof createRoot> | undefined;
+    let feedbackLayer: HTMLElement | undefined;
+    let assistantContainer: HTMLElement | undefined;
     let openVersion = 0;
+    const demo = isDemoFixture(location.href);
+    const feedback = createDemoFeedback();
+    const handleDemoForm = createDemoFormHandler((inputs) => {
+      if (!feedbackLayer) return;
+      const button = assistantContainer?.querySelector('.character')?.getBoundingClientRect();
+      feedback.show(feedbackLayer, inputs, {
+        x: button?.left ?? window.innerWidth - 24,
+        y: button?.top ?? window.innerHeight - 24,
+      });
+    }, feedback.clear);
 
     function render() {
-      root?.render(<FloatingAssistant openVersion={openVersion} />);
+      root?.render(<FloatingAssistant openVersion={openVersion} demo={demo} />);
     }
 
     function mount() {
@@ -29,13 +44,21 @@ export default defineContentScript({
           isolateEvents: true,
           css: styles.replaceAll(':root', ':host'),
           onMount(container) {
-            root = createRoot(container);
+            assistantContainer = document.createElement('div');
+            feedbackLayer = document.createElement('div');
+            feedbackLayer.className = 'demo-feedback';
+            feedbackLayer.setAttribute('aria-hidden', 'true');
+            container.append(assistantContainer, feedbackLayer);
+            root = createRoot(assistantContainer);
             render();
             return root;
           },
           onRemove(mountedRoot) {
+            feedback.clear();
             mountedRoot?.unmount();
             root = undefined;
+            assistantContainer = undefined;
+            feedbackLayer = undefined;
           },
         }).then((ui) => ui.mount()).catch((error: unknown) => {
           mounting = undefined;
@@ -46,7 +69,12 @@ export default defineContentScript({
     }
 
     const onMessage: Parameters<typeof browser.runtime.onMessage.addListener>[0] = (message, sender, respond) => {
-      if (sender.id !== browser.runtime.id || message?.type !== openAssistantMessage.type) return;
+      if (sender.id !== browser.runtime.id || sender.tab) return;
+      if (!isDemoMessage(message, openAssistantMessage.type)) {
+        const result = handleDemoForm(message);
+        if (result) respond(result);
+        return;
+      }
       openVersion += 1;
       void mount().then(() => {
         render();
@@ -57,8 +85,7 @@ export default defineContentScript({
     browser.runtime.onMessage.addListener(onMessage);
     ctx.onInvalidated(() => browser.runtime.onMessage.removeListener(onMessage));
 
-    const fixtureOrigins = ['http://127.0.0.1:4173', 'http://localhost:4173'];
-    if (fixtureOrigins.includes(location.origin) && location.pathname === '/opentabs-fixture.html') {
+    if (demo) {
       void getAssistantVisibility().then((visible) => visible ? mount() : undefined).catch(() => {});
     }
   },

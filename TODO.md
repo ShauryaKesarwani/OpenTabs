@@ -14,18 +14,18 @@ See [PROJECT_BRIEF.md](PROJECT_BRIEF.md) for scope and acceptance checks.
 - [x] Verify the development popup and settings render in Zen 1.26b while the Vite fixture server is running.
 - [ ] Smoke-test the Firefox development commands on Windows.
 - [ ] Verify a live provider and physical microphone in Zen.
-- [ ] Run the extension in Chromium and verify the popup, background check and fixture overlay.
+- [x] Run the extension in Chromium and verify the popup, background check and fixture overlay.
 - [ ] Verify host permissions and screenshot behavior across the target browsers.
 - [ ] Compare Vercel AI SDK single-step calls with a direct provider adapter and record the choice and compatibility limits.
 
 ## Visible browser MVP
 
-- [~] Build the fixture interaction from the floating assistant panel.
+- [x] Build the fixture interaction from the floating assistant panel.
   - [x] Add the floating character, panel toggle, visibility setting and local fixture.
-  - [ ] Add task controls and status to the panel.
-  - [ ] Define and validate tool messages for inspecting and filling the fixture.
-  - [ ] Fill the fixture using mock data without submitting it.
-  - [ ] Highlight the verified target and show a virtual cursor without moving the user's pointer.
+  - [x] Add a demo task control and status to the panel.
+  - [x] Define and validate tool messages for inspecting and filling the fixture.
+  - [x] Fill and verify the fixture using mock data without submitting it.
+  - [x] Highlight verified targets and show a virtual cursor with a reduced-motion fallback. Verify in Chromium.
 - [ ] Add validated tab tools and basic page navigation.
 - [ ] Verify overlay behavior during navigation and on restricted pages.
 
@@ -35,6 +35,8 @@ See [PROJECT_BRIEF.md](PROJECT_BRIEF.md) for scope and acceptance checks.
 - [ ] Checkpoint task state and handle cancellation, background restart and stale targets.
 - [ ] Enforce destination-aware approval in the executor and test permission and prompt-injection cases.
 - [~] Add BYOK through an OpenAI-compatible base URL. The direct adapter and settings are implemented. Verify a live provider before expanding providers.
+  - [x] Add model discovery, a connection check, and separate or shared providers for STT and TTS. Verify with a localhost mock in Chromium.
+  - [x] Show the selected chat model's advertised image-input support in Settings. Verify supported, unsupported and unknown in Chromium.
 
 ## Later milestones
 

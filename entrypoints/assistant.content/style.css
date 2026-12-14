@@ -64,6 +64,38 @@
   display: none;
 }
 
+@media (max-width: 860px) {
+  .demo-chat-panel {
+    max-height: min(40dvh, calc(100dvh - 96px));
+  }
+}
+
+.demo-feedback {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.demo-highlight {
+  position: absolute;
+  outline: 2px solid #15803d;
+  outline-offset: 2px;
+  border-radius: 8px;
+  box-shadow: 0 0 0 5px #86efac80;
+}
+
+.demo-cursor {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 23px;
+  height: 28px;
+  filter: drop-shadow(0 2px 2px #17233b85);
+  background: center / contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 23 28'%3E%3Cpath d='M2 2v20l6-5 4 9 4-2-4-9h8z' fill='%232563eb' stroke='white' stroke-width='2' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
 @layer components {
   .chat-button {
     @apply rounded-md border border-slate-600 bg-slate-800 px-3 py-1.5 text-sm font-medium hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50;

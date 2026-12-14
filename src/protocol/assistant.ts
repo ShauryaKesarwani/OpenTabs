@@ -5,17 +5,21 @@ export type ChatMessage = { role: 'user' | 'assistant'; content: string };
 export const maxMessages = 16;
 export const maxMessageLength = 8000;
 export const maxAudioBytes = 1_000_000;
+export const maxSpeechLength = 4096;
+export const maxSpeechAudioBytes = 4_000_000;
 
 export const openAssistantMessage = { type: 'open-assistant' } as const;
 
 export type AssistantRequest =
   | { type: 'provider-info' }
   | { type: 'chat'; baseUrl: string; model: string; messages: ChatMessage[] }
-  | { type: 'transcribe'; baseUrl: string; model: string; audio: string; mimeType: string };
+  | { type: 'transcribe'; baseUrl: string; model: string; audio: string; mimeType: string }
+  | { type: 'speech'; baseUrl: string; model: string; input: string };
 
 export type AssistantReply =
   | { provider: PublicProvider | null }
   | { text: string }
+  | { speechAudio: string }
   | { error: string };
 
 export function isAssistantRequest(value: unknown): value is AssistantRequest {
@@ -31,6 +35,11 @@ export function isAssistantRequest(value: unknown): value is AssistantRequest {
         'role' in item && (item.role === 'user' || item.role === 'assistant') &&
         'content' in item && typeof item.content === 'string' &&
         item.content.trim().length > 0 && item.content.length <= maxMessageLength);
+  }
+
+  if (value.type === 'speech') {
+    return 'input' in value && typeof value.input === 'string' &&
+      value.input.trim().length > 0 && value.input.length <= maxSpeechLength;
   }
 
   return value.type === 'transcribe' && 'audio' in value && typeof value.audio === 'string' &&

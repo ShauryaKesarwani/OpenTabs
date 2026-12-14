@@ -1,7 +1,7 @@
 import { useId, useRef, useState } from 'react';
 import { ChatPanel } from './ChatPanel';
 
-export function FloatingAssistant({ openVersion }: { openVersion: number }) {
+export function FloatingAssistant({ openVersion, demo }: { openVersion: number; demo: boolean }) {
   const [manualState, setManualState] = useState({ version: openVersion, open: openVersion > 0 });
   const open = manualState.version === openVersion ? manualState.open : true;
   const panelId = useId();
@@ -20,7 +20,7 @@ export function FloatingAssistant({ openVersion }: { openVersion: number }) {
         setOpen(false);
       }
     }}>
-      <ChatPanel id={panelId} headingId={headingId} open={open} close={() => setOpen(false)} />
+      <ChatPanel id={panelId} headingId={headingId} open={open} demo={demo} close={() => setOpen(false)} />
       <button ref={character} className="character" type="button"
         aria-label={open ? 'Close OpenTabs panel' : 'Open OpenTabs panel'}
         aria-controls={panelId} aria-expanded={open}

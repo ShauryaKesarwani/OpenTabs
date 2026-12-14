@@ -3,12 +3,33 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>OpenTabs test page</title>
+    <title>OpenTabs · Form demo</title>
+    <style>
+      html { font: 16px/1.45 system-ui, sans-serif; color: #17233b; background: #eef4ff; }
+      body { margin: 0; }
+      main { box-sizing: border-box; max-width: 34rem; padding: clamp(1rem, 4vw, 3rem); }
+      h1 { margin: 0; font-size: clamp(1.5rem, 5vw, 2.25rem); }
+      p { margin: .25rem 0 1rem; color: #405377; }
+      fieldset { min-inline-size: 0; margin: 0; padding: 1rem; border: 1px solid #aec4e6; border-radius: 12px; background: white; }
+      legend { padding: 0 .4rem; color: #1e40af; font-weight: 700; }
+      .fields { display: grid; gap: .75rem; }
+      label { display: block; margin-bottom: .2rem; font-weight: 600; }
+      input { box-sizing: border-box; width: 100%; padding: .45rem .65rem; border: 1px solid #8297b9; border-radius: 8px; color: inherit; font: inherit; }
+      input:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+      @media (min-width: 540px) { .fields { grid-template-columns: 1fr 1fr; } }
+    </style>
   </head>
   <body>
     <main>
-      <h1>OpenTabs test page</h1>
-      <p>Use the floating character in the bottom-right corner to open and close the assistant panel.</p>
+      <h1>OpenTabs form demo</h1>
+      <p>Open the blue blob and choose <strong>Fill demo form</strong>.</p>
+      <fieldset id="demo-form">
+        <legend>Demo application</legend>
+        <div class="fields">
+          <div><label for="demo-name">Full name</label><input id="demo-name" type="text" autocomplete="off"></div>
+          <div><label for="demo-email">Email address</label><input id="demo-email" type="email" autocomplete="off"></div>
+        </div>
+      </fieldset>
     </main>
   </body>
 </html>

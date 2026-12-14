@@ -3,6 +3,12 @@ import { defineConfig } from 'wxt';
 import { findFirefoxBinary } from './scripts/firefox-binary';
 
 const firefoxBinary = findFirefoxBinary();
+const icons = {
+  16: 'icons/blob-16.png',
+  32: 'icons/blob-32.png',
+  48: 'icons/blob-48.png',
+  128: 'icons/blob-128.png',
+};
 
 export default defineConfig({
   modules: ['@wxt-dev/module-react'],
@@ -15,6 +21,8 @@ export default defineConfig({
   manifest: ({ browser }) => ({
     name: 'OpenTabs',
     description: 'A local-first browser assistant.',
+    icons,
+    action: { default_icon: icons },
     permissions: ['activeTab', 'scripting', 'contextMenus', 'storage'],
     optional_host_permissions: ['https://*/*', 'http://localhost/*', 'http://127.0.0.1/*'],
     commands: {

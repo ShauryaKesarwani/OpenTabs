@@ -1,20 +1,31 @@
 import { browser } from 'wxt/browser';
 
-export type ProviderSettings = {
+export type ProviderEndpoint = {
   baseUrl: string;
   apiKey: string;
-  model: string;
-  transcriptionModel: string;
 };
 
-export type PublicProvider = Omit<ProviderSettings, 'apiKey'>;
+export type SpeechSettings = {
+  model: string;
+  separateEndpoint: ProviderEndpoint | null;
+};
+
+export type ProviderSettings = ProviderEndpoint & {
+  model: string;
+  stt: SpeechSettings;
+  tts: SpeechSettings;
+};
+
+type PublicModel = { baseUrl: string; model: string };
+export type PublicProvider = PublicModel & { stt: PublicModel; tts: PublicModel };
 
 const key = 'openAiCompatibleProvider';
 export const providerDefaults: ProviderSettings = {
   baseUrl: 'https://api.openai.com/v1',
   apiKey: '',
   model: 'gpt-4o-mini',
-  transcriptionModel: '',
+  stt: { model: '', separateEndpoint: null },
+  tts: { model: '', separateEndpoint: null },
 };
 
 export function normalizeBaseUrl(value: string): string {
@@ -32,15 +43,43 @@ export function providerPermission(baseUrl: string): string {
   return `${protocol}//${hostname}/*`;
 }
 
+export function speechProvider(settings: ProviderSettings, kind: 'stt' | 'tts'): ProviderEndpoint & { model: string } {
+  const { model, separateEndpoint } = settings[kind];
+  const { baseUrl, apiKey } = separateEndpoint ?? settings;
+  return { baseUrl, apiKey, model };
+}
+
+function readSpeechSettings(value: unknown, fallbackModel = ''): SpeechSettings {
+  if (!value || typeof value !== 'object' || !('model' in value) || typeof value.model !== 'string') {
+    return { model: fallbackModel, separateEndpoint: null };
+  }
+  const endpoint = 'separateEndpoint' in value ? value.separateEndpoint : null;
+  if (endpoint === null) return { model: value.model, separateEndpoint: null };
+  if (!endpoint || typeof endpoint !== 'object' || !('baseUrl' in endpoint) ||
+      typeof endpoint.baseUrl !== 'string' || !('apiKey' in endpoint) || typeof endpoint.apiKey !== 'string') {
+    return { model: '', separateEndpoint: null };
+  }
+  try {
+    return { model: value.model, separateEndpoint: { baseUrl: normalizeBaseUrl(endpoint.baseUrl), apiKey: endpoint.apiKey } };
+  } catch {
+    return { model: '', separateEndpoint: null };
+  }
+}
+
 export async function getProviderSettings(): Promise<ProviderSettings | null> {
   const stored: unknown = (await browser.storage.local.get(key))[key];
   if (!stored || typeof stored !== 'object') return null;
   const values = { ...providerDefaults, ...stored };
   if (typeof values.baseUrl !== 'string' || typeof values.apiKey !== 'string' ||
-      typeof values.model !== 'string' || !values.model.trim() ||
-      typeof values.transcriptionModel !== 'string') return null;
+      typeof values.model !== 'string' || !values.model.trim()) return null;
   try {
-    return { ...values, baseUrl: normalizeBaseUrl(values.baseUrl) };
+    const legacyModel = 'transcriptionModel' in stored && typeof stored.transcriptionModel === 'string'
+      ? stored.transcriptionModel : '';
+    return {
+      baseUrl: normalizeBaseUrl(values.baseUrl), apiKey: values.apiKey, model: values.model,
+      stt: readSpeechSettings('stt' in stored ? stored.stt : undefined, legacyModel),
+      tts: readSpeechSettings('tts' in stored ? stored.tts : undefined),
+    };
   } catch {
     return null;
   }
@@ -50,6 +89,13 @@ export async function saveProviderSettings(settings: ProviderSettings) {
   await browser.storage.local.set({ [key]: settings });
 }
 
-export function publicProvider({ baseUrl, model, transcriptionModel }: ProviderSettings): PublicProvider {
-  return { baseUrl, model, transcriptionModel };
+export function publicProvider(settings: ProviderSettings): PublicProvider {
+  function publicModel({ baseUrl, model }: PublicModel): PublicModel {
+    return { baseUrl, model };
+  }
+  return {
+    ...publicModel(settings),
+    stt: publicModel(speechProvider(settings, 'stt')),
+    tts: publicModel(speechProvider(settings, 'tts')),
+  };
 }

@@ -1,7 +1,9 @@
 import { browser } from 'wxt/browser';
 import { defineBackground } from 'wxt/utils/define-background';
 import { handleProviderRequest } from '../src/providers/openai-compatible';
+import { runDemoForm } from '../src/browser/demo-task';
 import { isAssistantRequest, openAssistantMessage } from '../src/protocol/assistant';
+import { isDemoFixture, isDemoMessage, startDemoForm } from '../src/protocol/demo-form';
 import { isBackgroundCheckRequest, type BackgroundCheckReply } from '../src/protocol/background-check';
 
 const settingsMenuId = 'opentabs-settings';
@@ -48,8 +50,13 @@ export default defineBackground(() => {
       return true;
     }
 
-    if (sender.tab?.id === undefined || sender.frameId !== 0 || !sender.url ||
-        !/^https?:\/\//.test(sender.url) || !isAssistantRequest(message)) return;
+    if (sender.tab?.id === undefined || sender.frameId !== 0 || !sender.url) return;
+    if (isDemoMessage(message, startDemoForm.type)) {
+      if (!isDemoFixture(sender.url)) return;
+      void runDemoForm(sender.tab.id, sender.documentId).then(respond);
+      return true;
+    }
+    if (!/^https?:\/\//.test(sender.url) || !isAssistantRequest(message)) return;
     void handleProviderRequest(message).then(respond, () => respond({ error: 'Could not read provider settings.' }));
     return true;
   });

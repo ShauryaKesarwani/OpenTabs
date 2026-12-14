@@ -20,7 +20,7 @@ function readRecording(clip: Blob): Promise<string> {
 }
 
 export function MicrophoneInput({ provider, disabled, onText }: {
-  provider: PublicProvider | null;
+  provider: PublicProvider['stt'] | null;
   disabled: boolean;
   onText: (text: string) => void;
 }) {
@@ -85,13 +85,13 @@ export function MicrophoneInput({ provider, disabled, onText }: {
   }
 
   async function transcribe() {
-    if (!clip || !provider?.transcriptionModel) return;
+    if (!clip || !provider?.model) return;
     setBusy(true);
     setError('');
     try {
       const audio = await readRecording(clip);
       const reply = await requestAssistant({
-        type: 'transcribe', baseUrl: provider.baseUrl, model: provider.transcriptionModel,
+        type: 'transcribe', baseUrl: provider.baseUrl, model: provider.model,
         audio, mimeType: clip.type,
       });
       if (!mounted.current) return;
@@ -106,7 +106,7 @@ export function MicrophoneInput({ provider, disabled, onText }: {
     }
   }
 
-  const unavailable = !provider?.transcriptionModel || !navigator.mediaDevices || typeof MediaRecorder === 'undefined';
+  const unavailable = !provider?.model || !navigator.mediaDevices || typeof MediaRecorder === 'undefined';
   return (
     <div className="space-y-2 text-sm">
       <button className="chat-button" type="button" disabled={busy || (!recording && (disabled || unavailable || Boolean(clip)))}
@@ -117,7 +117,7 @@ export function MicrophoneInput({ provider, disabled, onText }: {
         }}>
         {recording ? 'Stop recording' : 'Mic'}
       </button>
-      {unavailable && <p>{provider?.transcriptionModel ? 'Microphone requires a secure page.' : 'Set a transcription model in Settings to use the mic.'}</p>}
+      {unavailable && <p>{provider?.model ? 'Microphone requires a secure page.' : 'Set a transcription model in Settings to use the mic.'}</p>}
       {clip && <div className="space-y-2">
         <p className="break-all">Send this recording to {provider?.baseUrl} for transcription?</p>
         <div className="flex gap-2">
