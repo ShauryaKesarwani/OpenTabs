@@ -6,21 +6,11 @@ OpenTabs is a local-first browser assistant project. This scaffold uses WXT, Rea
 
 Install Node.js 22.12 or later, then run `npm ci`.
 
-For Zen on Windows, create an ignored `web-ext.config.ts` in the project root with the following contents. Adjust the path if Zen is installed elsewhere. For a standard Firefox installation, WXT can usually find the browser automatically.
+**Current profile.** Run `npm run dev:firefox`. In your open Zen or Firefox window, go to `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on**, and select `.output/firefox-mv3-dev/manifest.json`. Keep the dev server running for hot reload. If you restart the dev server, click **Reload** on the add-on card to reconnect it. [Mozilla's temporary installation guide](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/)
 
-```ts
-import { defineWebExtConfig } from 'wxt';
+**Fresh test profile.** Run `npm run dev:firefox:temp`. WXT launches the browser, installs OpenTabs temporarily, and reloads it as you edit. On Linux and Windows, OpenTabs looks for Zen first and falls back to Firefox.
 
-export default defineWebExtConfig({
-  binaries: {
-    firefox: 'C:/Program Files/Zen Browser/zen.exe',
-  },
-});
-```
-
-Run `npm run dev:firefox` to start WXT with hot reload and load the extension in a temporary browser profile.
-
-To test in your usual Zen or Firefox profile, run `npm run build:firefox`. Open `about:debugging#/runtime/this-firefox`, select **Load Temporary Add-on**, and choose `.output/firefox-mv3/manifest.json`. After rebuilding, use **Reload** on the extension's card. [Mozilla's temporary installation guide](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/)
+To select a specific browser or use a custom install, set `OPENTABS_FIREFOX_BINARY` before running the fresh-profile command. On Linux, use `OPENTABS_FIREFOX_BINARY=/path/to/firefox npm run dev:firefox:temp`. In PowerShell, run `$env:OPENTABS_FIREFOX_BINARY = 'C:\Program Files\Mozilla Firefox\firefox.exe'` and then `npm run dev:firefox:temp`. For a Flatpak install, use the `flatpak:<app-id>` value supported by `web-ext`.
 
 ## Chromium and checks
 

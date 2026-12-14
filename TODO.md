@@ -10,6 +10,9 @@ See [PROJECT_BRIEF.md](PROJECT_BRIEF.md) for scope and acceptance checks.
 - [x] Add the toolbar background check with a typed request and reply.
 - [x] Load the temporary add-on in Zen and see the floating character on the local fixture.
 - [x] Verify the shortcut, launcher, provider settings, chat and mic in Zen 1.26b with a localhost mock and fake audio.
+- [x] Verify automatic startup with `dev:firefox:temp` in a fresh headless Zen 1.26b profile on Linux and verify `dev:firefox` builds for manual loading with WXT 0.21.5.
+- [x] Verify the development popup and settings render in Zen 1.26b while the Vite fixture server is running.
+- [ ] Smoke-test the Firefox development commands on Windows.
 - [ ] Verify a live provider and physical microphone in Zen.
 - [ ] Run the extension in Chromium and verify the popup, background check and fixture overlay.
 - [ ] Verify host permissions and screenshot behavior across the target browsers.
