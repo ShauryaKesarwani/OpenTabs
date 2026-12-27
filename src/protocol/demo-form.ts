@@ -1,5 +1,11 @@
 export const startDemoForm = { type: 'start-demo-form' } as const;
+export const stopDemoForm = { type: 'stop-demo-form' } as const;
 export const inspectDemoForm = { type: 'inspect-demo-form' } as const;
+
+export function hasDemoTask(value: unknown): value is { taskId: string } {
+  return !!value && typeof value === 'object' && 'taskId' in value &&
+    typeof value.taskId === 'string' && /^[a-f0-9-]{36}$/.test(value.taskId);
+}
 
 export type DemoFormReply = { verified: true } | { error: string };
 

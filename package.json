@@ -4,13 +4,14 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=22.12.0"
+    "node": ">=22.13.0"
   },
   "scripts": {
     "dev": "wxt",
     "dev:firefox": "wxt -b firefox --mv3 -c wxt.current-profile.config.ts",
     "dev:firefox:temp": "wxt -b firefox --mv3",
     "fixture": "node scripts/fixture.mjs",
+    "benchmark": "node scripts/benchmark.mjs",
     "build": "wxt build",
     "build:firefox": "wxt build -b firefox --mv3",
     "typecheck": "tsc --noEmit",
@@ -19,8 +20,11 @@
     "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test tests/*.test.mjs"
   },
   "dependencies": {
+    "idb": "^8.0.4",
+    "pdfjs-dist": "^6.5.438",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",

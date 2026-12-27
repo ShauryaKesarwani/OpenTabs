@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { browser } from 'wxt/browser';
 import { isBackgroundCheckReply, type BackgroundCheckRequest } from '../../src/protocol/background-check';
 import './style.css';
+import { Permissions } from './Permissions';
 
 const root = document.getElementById('root');
 
@@ -53,6 +54,7 @@ function Popup() {
       <button type="button" onClick={() => void launchAssistant()}>Open assistant</button>
       <button type="button" onClick={() => void browser.runtime.openOptionsPage()}>Settings</button>
       <p role="status">{launchStatus}</p>
+      <Permissions />
       <button type="button" onClick={checkBackground} disabled={status === 'checking'}>
         Check background
       </button>

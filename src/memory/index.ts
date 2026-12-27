@@ -1,0 +1,57 @@
+import { createMemory, reviseMemory, selectMemories, type Memory } from './records.ts';
+import { documentExcerpts } from '../documents';
+
+export { memoryLimit, type Memory } from './records.ts';
+
+// Resolve writes only after commit, including when the background worker is short-lived.
+function transact<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore, done: (value: T) => void) => void) {
+  return new Promise<T>((resolve, reject) => {
+    const open = indexedDB.open('opentabs-memory', 1);
+    open.onupgradeneeded = () => open.result.createObjectStore('memories', { keyPath: 'id' });
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      try {
+        const tx = db.transaction('memories', mode);
+        let result: T;
+        tx.oncomplete = () => resolve(result);
+        tx.onabort = () => reject(tx.error ?? new Error('Memory changed. Reload settings.'));
+        run(tx.objectStore('memories'), (value) => { result = value; });
+      } catch (error) {
+        reject(error);
+      } finally {
+        db.close();
+      }
+    };
+  });
+}
+
+export async function remember(text: string): Promise<void> {
+  const record = createMemory(text);
+  await transact<void>('readwrite', (store) => store.add(record));
+}
+
+export function listMemories(): Promise<Memory[]> {
+  return transact<Memory[]>('readonly', (store, done) => {
+    const request = store.getAll();
+    request.onsuccess = () => done((request.result as Memory[]).sort((a, b) => b.createdAt - a.createdAt));
+  });
+}
+
+export async function relevantMemories(query: string): Promise<string[]> {
+  const [records, excerpts] = await Promise.all([listMemories(), documentExcerpts(query)]);
+  return [...selectMemories(records, query), ...excerpts];
+}
+
+// Check the displayed revision atomically so stale settings cannot restore deleted data or consent.
+export async function updateMemory(record: Memory, edit: { text: string; share: boolean } | null) {
+  const next = edit && reviseMemory(record, edit.text, edit.share);
+  await transact<void>('readwrite', (store) => {
+    const request = store.get(record.id);
+    request.onsuccess = () => {
+      if (request.result?.revision !== record.revision) store.transaction.abort();
+      else if (next) store.put(next);
+      else store.delete(record.id);
+    };
+  });
+}

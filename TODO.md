@@ -26,20 +26,62 @@ See [PROJECT_BRIEF.md](PROJECT_BRIEF.md) for scope and acceptance checks.
   - [x] Define and validate tool messages for inspecting and filling the fixture.
   - [x] Fill and verify the fixture using mock data without submitting it.
   - [x] Highlight verified targets and show a virtual cursor with a reduced-motion fallback. Verify in Chromium.
-- [ ] Add validated tab tools and basic page navigation.
+- [x] List and switch permitted tabs and navigate to approved HTTP(S) pages.
+- [x] Add per-site right Ctrl hold, Enter to send and Shift+Enter for a new line.
 - [ ] Verify overlay behavior during navigation and on restricted pages.
+- [ ] Make the character draggable and customizable. Persist position, respect reduced motion and avoid covering active fields.
+- [ ] Extend the verified cursor, target outlines and action summaries from the demo to agent tools. Include failure and keyboard cancel states.
+- [ ] Add select, reload and scoped close-tab actions with revalidation. Keep unrelated tabs untouched.
+- [ ] Handle SPA changes, open shadow roots, frames with explicit access, downloads and unsupported widgets. Document handoffs for protected pages, CAPTCHA and native dialogs.
+- [ ] Add active-tab-only screenshot fallback with scaling, redaction, vision checks and explicit sharing. Never silently switch tabs for capture.
 
 ## Agent MVP
 
-- [ ] Add a bounded agent loop and typed provider interface with a deterministic mock.
-- [ ] Checkpoint task state and handle cancellation, background restart and stale targets.
-- [ ] Enforce destination-aware approval in the executor and test permission and prompt-injection cases.
+- [x] Add a bounded agent loop, typed decisions, questions, todos and deterministic mock checks.
+- [x] Checkpoint task progress and stop safely on cancellation, navigation, worker restart and stale targets.
+- [x] Verify the second local page stays untouched after interrupting the demo.
+- [x] Require one-time approval for editing, clicking, switching and navigating. Validate model arguments.
+- [ ] Expand hostile-page and permission-revocation tests. Verify native Firefox data grants.
+- [x] Continue approved navigation and tab switches using expiring, destination-bound handoffs, explicit Resume and fresh observations.
+- [ ] Add pause/resume for interrupted in-page tasks. Reconcile uncertain effects with the page and user before continuing; never replay writes or reuse old approvals.
+- [x] Run a repeatable local benchmark for task completion, wrong actions, provider calls and latency (`scripts/benchmark.mjs`).
+- [ ] Benchmark live provider accuracy, cost and latency against the same fixtures before adding reasoning or hybrid routing. Compare indexed targeting with a second planning model only with separate destination consent.
+- [ ] Add streaming, usage reporting, token budgets, bounded read retries and error recovery. Exercise long tasks across browser suspension.
+- [ ] Extend destination-aware approvals to consequential tools only after controlled fixture coverage (submissions, sending, purchases, destructive actions and sensitive flows).
 - [~] Add BYOK through an OpenAI-compatible base URL. The direct adapter and settings are implemented. Verify a live provider before expanding providers.
   - [x] Add model discovery, a connection check, and separate or shared providers for STT and TTS. Verify with a localhost mock in Chromium.
   - [x] Show the selected chat model's advertised image-input support in Settings. Verify supported, unsupported and unknown in Chromium.
+  - [x] Label discovered STT and TTS models with supported, unsupported or unknown.
+  - [ ] Verify a second provider, session-only keys and endpoint-change warnings before sharing sensitive context.
 
-## Later milestones
+## Knowledge MVP — local memory and files
 
-- [ ] Add local profile and preferences, document retrieval, import previews, editing, deletion and export.
-- [ ] Add opt-in passive learning, privacy controls and broader browser testing.
-- [ ] Evaluate official ChatGPT sign-in and optional native companion and MCP integrations.
+- [x] Save explicit local memories with opt-in retrieval, editing, deletion and JSON export.
+- [x] Add a document library accessible from the assistant. Pick or drop PDFs, images, UTF-8 text and Markdown. Preview storage choices before saving.
+- [x] Keep original bytes in IndexedDB only by choice. Separate metadata, sources and chunks, verify changed references, and delete related records together.
+- [x] Offer local file references with an optional location hint. Use a browser handle where available; require reselection and identity verification if access is unavailable. A path alone is not a read grant.
+- [x] Extract PDF/TXT/Markdown locally. Retrieve up to three keyword-matched excerpts with filename and chunk references from individually shared documents. Verify deletion and revocation.
+- [x] Attach a selected document once to an explicitly reviewed destination and file field. Test on a local non-submitting fixture.
+- [ ] Test handle permission renewal, moved/renamed and duplicate files, version replacement, quota exhaustion, migration, backup/restore and large libraries in each browser. Add visible storage use and clear/export/import for the whole library.
+- [ ] Add optional local OCR for images and scanned PDFs, page numbers, document categories, sensitivity and expiry. Identify outdated résumés and transcripts before reuse.
+- [ ] Separate confirmed profile facts, preferences, learned suggestions, evidence documents, observations and task logs. Track source, timestamps, confidence, category, scope, sensitivity and correction/deletion history.
+- [ ] Preview and approve fact extraction from résumés, transcripts and free text. Resolve duplicates and contradictions. Preserve links to source passages and let users keep or remove the source independently.
+- [ ] Build job and college application fixtures: map field labels to confirmed facts, cite evidence, ask about gaps, propose the correct file/version, verify changes and stop before submission. Test missing facts, malicious documents and incorrect file suggestions.
+- [ ] Add provider- and domain-specific sharing controls and a per-task context preview. Check consent again when a document, provider or task changes. Exclude credentials and avoid sending complete profiles or documents.
+- [ ] Add local preview/import for pasted summaries, custom instructions and supported ChatGPT/Claude exports. Validate structure, deduplicate, review conflicts and require confirmation. No unofficial live sync.
+- [ ] Measure retrieval relevance and indexing latency with large document sets. Add metadata filters and evaluate embeddings only if keyword retrieval falls short.
+
+## Opt-in learning while using OpenTabs
+
+- [ ] Add separate switches for learning from corrections/repeated requests and coarse browsing preferences. Both default off; support pause, site exclusions and retention limits.
+- [ ] Aggregate minimal local evidence, e.g. repeated choices of a music service. Never record arbitrary page histories, keystrokes, credentials, private windows or sensitive form contents.
+- [ ] Propose memories with evidence and confidence. Let users accept, edit, reject or suppress suggestions. Inferred information cannot authorize actions or become a confirmed application fact automatically.
+- [ ] Consolidate duplicate observations locally on a bounded schedule. Ask before sending excerpts to a model. Support inspection, correction, deletion, export, import and clearing observations, derived indexes and related suggestions.
+- [ ] Verify learning-off, excluded domains, private sessions, expiration, accidental re-learning after deletion and prompt-injection cases with controlled fixtures.
+
+## Later integrations and release
+
+- [ ] Verify official ChatGPT sign-in eligibility, redirects and entitlement independently of memory import.
+- [ ] Explore browser-open reminders, meeting alerts and recurring schedules with alarms, time zones, missed-run recovery and notification consent. Make proactive suggestions explicitly opt-in.
+- [ ] Evaluate an optional native companion and authenticated MCP bridge with pairing, per-client scopes and the same executor approvals. No mandatory backend or unauthenticated listeners.
+- [ ] Run cross-browser packaging, extension-store disclosure, CSP, dependency, privacy, licensing and distribution reviews. Verify accessibility and real browser permission prompts.

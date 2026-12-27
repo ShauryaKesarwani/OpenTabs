@@ -87,7 +87,7 @@ export function ProviderSettingsForm() {
           <fieldset className="grid gap-2 rounded-md border border-slate-300 p-3">
             <legend className="px-1 font-semibold">Chat provider</legend>
             <EndpointFields value={values} onChange={(endpoint) => setValues({ ...values, ...endpoint })} />
-            <ProviderModelField endpoint={values} model={values.model} label="Chat model ID" required showVision
+            <ProviderModelField endpoint={values} model={values.model} label="Chat model ID" required capability="imageInput"
               onChange={(model) => setValues((previous) => ({ ...previous, model }))} />
           </fieldset>
           {(['stt', 'tts'] as const).map((kind) => {
@@ -106,7 +106,7 @@ export function ProviderSettingsForm() {
               </label>
               {speech.separateEndpoint && <EndpointFields value={speech.separateEndpoint}
                 onChange={(separateEndpoint) => update({ ...speech, separateEndpoint })} />}
-              <ProviderModelField endpoint={speechProvider(values, kind)} model={speech.model}
+              <ProviderModelField endpoint={speechProvider(values, kind)} model={speech.model} capability={kind}
                 label={kind === 'stt' ? 'Transcription model ID (optional)' : 'Speech model ID (optional)'}
                 onChange={(model) => update({ ...speech, model })} />
             </fieldset>;

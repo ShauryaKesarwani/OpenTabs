@@ -1,16 +1,22 @@
 import { useState } from 'react';
 import { browser } from 'wxt/browser';
-import { listProviderModels, selectedModelVision, type CatalogModel } from '../../src/providers/model-catalog';
+import { listProviderModels, modelSupport, type Capability, type CatalogModel } from '../../src/providers/model-catalog';
 import { normalizeBaseUrl, providerPermission, type ProviderEndpoint } from '../../src/settings/provider';
 
 const buttonClass = 'rounded-md border border-slate-400 px-2 py-1 text-sm disabled:opacity-50';
 
-export function ProviderModelField({ endpoint, model, label, required, showVision, onChange }: {
+const names = { imageInput: 'Vision', stt: 'STT', tts: 'TTS' };
+
+function supportLabel(support: ReturnType<typeof modelSupport>) {
+  return support ? support.supported ? 'Supported' : 'Not supported' : 'Unknown';
+}
+
+export function ProviderModelField({ endpoint, model, label, required, capability, onChange }: {
   endpoint: ProviderEndpoint;
   model: string;
   label: string;
   required?: boolean;
-  showVision?: boolean;
+  capability: Capability;
   onChange: (value: string) => void;
 }) {
   const [pending, setPending] = useState(false);
@@ -19,7 +25,9 @@ export function ProviderModelField({ endpoint, model, label, required, showVisio
   }>();
   const current = result?.endpoint.baseUrl === endpoint.baseUrl && result.endpoint.apiKey === endpoint.apiKey
     ? result : undefined;
-  const vision = showVision ? selectedModelVision(endpoint.baseUrl, model.trim(), current?.models) : undefined;
+  const selected = current?.models?.find(({ id }) => id === model.trim()) ?? { id: model.trim() };
+  const support = modelSupport(endpoint.baseUrl, selected, capability);
+  const name = names[capability];
 
   async function query(loadModels: boolean) {
     if (pending) return;
@@ -68,14 +76,15 @@ export function ProviderModelField({ endpoint, model, label, required, showVisio
       <select value={current.models.some(({ id }) => id === model) ? model : ''} onChange={(event) => onChange(event.target.value)}
         className="rounded-md border border-slate-400 bg-white px-2 py-1 text-slate-950">
         <option value="" disabled>Select a model ID</option>
-        {current.models.map(({ id }) => <option key={id}>{id}</option>)}
+        {current.models.map((item) => <option key={item.id} value={item.id}>
+          {item.id} · {name}: {supportLabel(modelSupport(endpoint.baseUrl, item, capability))}
+        </option>)}
       </select>
     </label>}
-    {showVision && model.trim() && <p aria-live="polite" className="text-sm">
-      <strong>Vision (image input): </strong>
-      {vision ? `${vision.supported ? 'Supported' : 'Not supported'} · ${vision.source}`
-        : current?.models ? 'Unknown · the model list did not confirm image input.'
-          : 'Unknown · load models to check for provider metadata.'}
+    {model.trim() && <p aria-live="polite" className="text-sm">
+      <strong>{capability === 'imageInput' ? 'Vision (image input)' : name}: </strong>
+      {supportLabel(support)} · {support?.source ?? (current?.models
+        ? 'No conclusive provider metadata.' : 'Load models to check provider metadata.')}
     </p>}
     <p role="status" className="text-sm">{current?.status}</p>
   </div>;

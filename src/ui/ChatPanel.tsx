@@ -3,8 +3,12 @@ import { maxMessageLength, maxMessages, type ChatMessage } from '../protocol/ass
 import type { PublicProvider } from '../settings/provider';
 import { requestAssistant } from './assistant-client';
 import { MicrophoneInput } from './MicrophoneInput';
+import { DocumentButton } from './DocumentButton';
 import { DemoFormControl } from './DemoFormControl';
 import { SpeechOutput } from './SpeechOutput';
+import { agentMessage, documentKey, newId } from './agent-client';
+import { TaskProgress } from './TaskProgress';
+import type { AgentRequest, Offer, Progress } from '../protocol/agent';
 
 export function ChatPanel({ id, headingId, open, demo, close }: {
   id: string;
@@ -19,8 +23,15 @@ export function ChatPanel({ id, headingId, open, demo, close }: {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState('');
   const [pending, setPending] = useState(false);
+  const [browserMode, setBrowserMode] = useState(false);
+  const [progress, setProgress] = useState<Progress>();
+  const [offer, setOffer] = useState<Offer | null>(null);
+  const active = useRef<{ taskId: string; history: ChatMessage[] } | undefined>(undefined);
+  const memory = /^(?:\/remember|remember(?: that)?)\s+(.+)$/is.exec(draft.trim())?.[1];
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const latestReply = messages.at(-1);
+  const lastRequest = messages.at(-2);
 
   useEffect(() => {
     if (!open) return;
@@ -31,6 +42,8 @@ export function ChatPanel({ id, headingId, open, demo, close }: {
       const next = 'provider' in reply ? reply.provider : null;
       const destination = next ? JSON.stringify([next.baseUrl, next.model]) : '';
       if (context.current !== destination) {
+        stop();
+        setBrowserMode(false);
         context.current = destination;
         setMessages([]);
         setDraft('');
@@ -42,28 +55,85 @@ export function ChatPanel({ id, headingId, open, demo, close }: {
     return () => { current = false; };
   }, [open]);
 
-  async function send() {
-    const content = draft.trim();
-    if (!provider || !content || pending) return;
-
-    const history: ChatMessage[] = [...messages.slice(-(maxMessages - 2)), { role: 'user', content }];
-    const destination = context.current;
-    setPending(true);
-    setError('');
-    const reply = await requestAssistant({
-      type: 'chat', baseUrl: provider.baseUrl, model: provider.model, messages: history,
-    });
-    if (context.current !== destination) {
-      setPending(false);
-      return;
+  useEffect(() => {
+    setOffer(null);
+    if (!open || loadingProvider || !provider || pending) return;
+    let current = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const { baseUrl, model } = provider;
+    function check() {
+      if (document.hidden) return;
+      void agentMessage({ type: 'agent-offer', documentKey, baseUrl, model }).then(reply => {
+        if (!current) return;
+        const next = 'offer' in reply ? reply.offer : null;
+        setOffer(next);
+        clearTimeout(timer);
+        if (next) timer = setTimeout(() => setOffer(null), next.expires - Date.now());
+      });
     }
+    check();
+    document.addEventListener('visibilitychange', check);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', check);
+    };
+  }, [open, provider, loadingProvider, pending]);
+
+  function stop() {
+    const task = active.current;
+    if (!task) return;
+    active.current = undefined;
+    setProgress(undefined);
+    setPending(false);
+    setError('Stopped. Completed actions are left in place.');
+    void agentMessage({ type: 'agent-stop', taskId: task.taskId, documentKey });
+  }
+
+  async function run(request: AgentRequest) {
+    const task = active.current;
+    if (!task) return;
+    let reply = await agentMessage(request);
+    while (active.current === task && 'turn' in reply) {
+      setProgress(reply);
+      if (reply.prompt) return;
+      reply = await agentMessage({ type: 'agent-next', documentKey, taskId: task.taskId, turn: reply.turn });
+    }
+    if (active.current !== task) return;
+    active.current = undefined;
+    setProgress(undefined);
     if ('text' in reply) {
-      setMessages([...history, { role: 'assistant', content: reply.text }]);
+      setMessages([...task.history, { role: 'assistant', content: reply.text }]);
       setDraft('');
     } else {
       setError('error' in reply ? reply.error : 'Chat failed.');
     }
     setPending(false);
+  }
+
+  async function send() {
+    const content = draft.trim();
+    if (!content || pending || active.current) return;
+    setError('');
+    setNotice('');
+    if (memory) {
+      if (memory.length > 500) return setError('Keep saved memories to 500 characters or fewer.');
+      setPending(true);
+      const result = await agentMessage({ type: 'remember', text: memory });
+      if ('text' in result) {
+        setDraft('');
+        setNotice(result.text);
+      } else setError('error' in result ? result.error : 'Could not save memory.');
+      setPending(false);
+      return;
+    }
+    if (!provider) return;
+    const history: ChatMessage[] = [...messages.slice(-(maxMessages - 2)), { role: 'user', content }];
+    const taskId = newId();
+    active.current = { taskId, history };
+    setPending(true);
+    await run({ type: 'agent-start', documentKey, taskId, browserMode,
+      baseUrl: provider.baseUrl, model: provider.model, messages: history });
   }
 
   return (
@@ -83,22 +153,72 @@ export function ChatPanel({ id, headingId, open, demo, close }: {
           <p className="whitespace-pre-wrap wrap-anywhere">{message.content}</p>
         </li>)}
       </ol>}
+      {lastRequest?.role === 'user' && /^I (prefer|like|always use|usually use) /i.test(lastRequest.content)
+        && lastRequest.content.length <= 500 && !pending && !draft && !notice &&
+        <button className="chat-button" type="button" onClick={() => setDraft(`/remember ${lastRequest.content}`)}>
+          Review preference for local memory
+        </button>}
       {open && !loadingProvider && provider?.tts.model && latestReply?.role === 'assistant' &&
         <SpeechOutput key={JSON.stringify([provider.tts, latestReply.content, messages.at(-2)?.content])}
           provider={provider.tts} text={latestReply.content} />}
+      {offer && provider && !pending && <div className="grid gap-2 rounded-lg bg-slate-800 p-3">
+        <strong>Continue on this page?</strong>
+        <p className="max-h-24 overflow-auto wrap-anywhere">{offer.goal}</p>
+        <p className="text-xs">Resume shares this page, fields and permitted tab titles/sites with the provider above. Actions need fresh approval.</p>
+        <div className="flex gap-2">
+          <button type="button" className="chat-button" onClick={event => {
+            if (!event.nativeEvent.isTrusted || active.current) return;
+            const { taskId, goal } = offer;
+            active.current = { taskId, history: [{ role: 'user', content: goal }] };
+            setMessages([]);
+            setBrowserMode(true);
+            setPending(true);
+            setError('');
+            setNotice('');
+            void run({ type: 'agent-resume', documentKey, taskId, baseUrl: provider.baseUrl, model: provider.model });
+          }}>Resume</button>
+          <button type="button" className="chat-button" onClick={event => {
+            if (!event.nativeEvent.isTrusted) return;
+            setOffer(null);
+            void agentMessage({ type: 'agent-discard', documentKey, taskId: offer.taskId });
+          }}>Discard</button>
+        </div>
+      </div>}
+      {provider && <label className="text-xs text-slate-300">
+        <input type="checkbox" disabled={pending} checked={browserMode}
+          onChange={(event) => setBrowserMode(event.target.checked)} /> Browser tools · share page text, fields and permitted tab titles/sites with this provider
+      </label>}
+      {pending && active.current && <TaskProgress key={progress?.turn} progress={progress} stop={stop}
+        answer={(answer) => {
+          if (!active.current || !progress?.prompt) return;
+          if (progress.prompt.kind === 'question') {
+            active.current.history = [...active.current.history.slice(-(maxMessages - 3)),
+              { role: 'assistant', content: progress.prompt.text }, { role: 'user', content: answer }];
+          }
+          setProgress({ ...progress, prompt: undefined });
+          void run({ type: 'agent-next', documentKey, taskId: active.current.taskId, turn: progress.turn, answer });
+        }} />}
       <form className="grid gap-2" onSubmit={(event) => {
         event.preventDefault();
         if (event.nativeEvent.isTrusted) void send();
       }}>
         <label htmlFor={`${id}-draft`}>Message</label>
+        {notice && <p role="status" className="text-emerald-300">{notice}</p>}
         <textarea id={`${id}-draft`} value={draft} rows={3} maxLength={maxMessageLength} disabled={pending}
+          placeholder="Message or /remember a fact"
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.nativeEvent.isTrusted) {
+              event.preventDefault();
+              if (!event.repeat && !loadingProvider) void send();
+            }
+          }}
           onChange={(event) => setDraft(event.target.value)}
           className="w-full resize-y rounded-lg border border-slate-600 bg-slate-950 p-2" />
         <button type="submit" className="chat-button justify-self-end"
-          disabled={loadingProvider || !provider || !draft.trim() || pending}>Send</button>
-        {pending && <p role="status">Waiting for reply…</p>}
+          disabled={loadingProvider || (!provider && !memory) || !draft.trim() || pending}>{memory ? 'Save locally' : 'Send'}</button>
         {error && <p role="alert">{error}</p>}
       </form>
+      {open && <DocumentButton />}
       {open && <MicrophoneInput key={JSON.stringify(provider?.stt)} provider={loadingProvider ? null : provider?.stt ?? null}
         disabled={pending}
         onText={(text) => setDraft((previous) => [previous, text].filter(Boolean).join(' ').slice(0, maxMessageLength))} />}

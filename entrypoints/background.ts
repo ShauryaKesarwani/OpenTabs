@@ -1,9 +1,10 @@
 import { browser } from 'wxt/browser';
 import { defineBackground } from 'wxt/utils/define-background';
 import { handleProviderRequest } from '../src/providers/openai-compatible';
-import { runDemoForm } from '../src/browser/demo-task';
+import { installDemoTasks } from '../src/browser/demo-task';
+import { installAgent } from '../src/agent/controller';
+import { openDocuments } from '../src/protocol/attachment';
 import { isAssistantRequest, openAssistantMessage } from '../src/protocol/assistant';
-import { isDemoFixture, isDemoMessage, startDemoForm } from '../src/protocol/demo-form';
 import { isBackgroundCheckRequest, type BackgroundCheckReply } from '../src/protocol/background-check';
 
 const settingsMenuId = 'opentabs-settings';
@@ -28,6 +29,8 @@ async function openAssistant(): Promise<{ opened: boolean }> {
 }
 
 export default defineBackground(() => {
+  installDemoTasks();
+  installAgent();
   browser.runtime.onInstalled.addListener(() => {
     browser.contextMenus.create({ id: settingsMenuId, title: 'OpenTabs Settings', contexts: ['action'] });
   });
@@ -51,12 +54,14 @@ export default defineBackground(() => {
     }
 
     if (sender.tab?.id === undefined || sender.frameId !== 0 || !sender.url) return;
-    if (isDemoMessage(message, startDemoForm.type)) {
-      if (!isDemoFixture(sender.url)) return;
-      void runDemoForm(sender.tab.id, sender.documentId).then(respond);
+    const documents = openDocuments.safeParse(message).data;
+    if (documents && /^https?:\/\//.test(sender.url) && !sender.tab.incognito) {
+      const url = new URL(browser.runtime.getURL('/options.html'));
+      url.hash = `documents/${sender.tab.id}/${documents.ticket}/${sender.documentId ?? ''}`;
+      void browser.tabs.create({ url: url.href }).then(() => respond({ opened: true }), () => respond({ opened: false }));
       return true;
     }
-    if (!/^https?:\/\//.test(sender.url) || !isAssistantRequest(message)) return;
+    if (!/^https?:\/\//.test(sender.url) || !isAssistantRequest(message) || message.type === 'chat') return;
     void handleProviderRequest(message).then(respond, () => respond({ error: 'Could not read provider settings.' }));
     return true;
   });

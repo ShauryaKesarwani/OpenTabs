@@ -1,0 +1,23 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Local route planner</title>
+<main>
+  <p>Route number: 742</p>
+  <label>Departure <input id="departure"></label>
+  <label>Destination <input id="destination"></label>
+  <button type="button" id="filter">Filter</button>
+  <button type="button" id="preview">Preview</button>
+  <p id="result"></p>
+</main>
+<script>
+  const actions = [];
+  const planner = document.querySelector('main');
+  planner.addEventListener('input', ({ target }) => actions.push([target.id, target.value]));
+  planner.addEventListener('click', ({ target }) => {
+    if (!target.matches('button')) return;
+    actions.push([target.id]);
+    if (target.id === 'preview') {
+      document.querySelector('#result').textContent = `Route to ${document.querySelector('#destination').value}`;
+    }
+  });
+</script>

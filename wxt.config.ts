@@ -24,7 +24,8 @@ export default defineConfig({
     icons,
     action: { default_icon: icons },
     permissions: ['activeTab', 'scripting', 'contextMenus', 'storage'],
-    optional_host_permissions: ['https://*/*', 'http://localhost/*', 'http://127.0.0.1/*'],
+    optional_permissions: ['tabs'],
+    optional_host_permissions: ['https://*/*', 'http://*/*'],
     commands: {
       _execute_action: { suggested_key: { default: 'Alt+Shift+O' } },
     },
@@ -34,6 +35,7 @@ export default defineConfig({
           id: 'opentabs@local.invalid',
           data_collection_permissions: {
             required: ['authenticationInfo', 'personalCommunications'],
+            optional: ['websiteContent', 'browsingActivity'],
           },
         },
       },

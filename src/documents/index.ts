@@ -1,0 +1,181 @@
+import { openDB, type DBSchema } from 'idb';
+import { chunks, keywords, rankExcerpts } from './search';
+
+export interface DocumentInfo {
+  id: string;
+  name: string;
+  size: number;
+  type: string;
+  createdAt: number;
+  mode: 'copy' | 'reference' | 'text';
+  share: boolean;
+  location?: string;
+  hasText: boolean;
+  linked: boolean;
+}
+
+interface Options {
+  mode: DocumentInfo['mode'];
+  text: string;
+  handle?: FileSystemFileHandle;
+  location?: string;
+}
+
+interface Source {
+  digest: string;
+  copy?: File;
+  handle?: FileSystemFileHandle;
+}
+
+interface Library extends DBSchema {
+  documents: { key: string; value: DocumentInfo };
+  sources: { key: string; value: Source };
+  excerpts: { key: string; value: string[] };
+  search: { key: string; value: { terms: string[] }; indexes: { term: string } };
+}
+
+const stores = ['documents', 'sources', 'excerpts', 'search'] as const;
+
+function indexTerms(parts: string[]) {
+  return { terms: [...keywords(parts.join(' '))] };
+}
+
+function connect() {
+  return openDB<Library>('opentabs-documents', 2, {
+    async upgrade(db, previous, _version, tx) {
+      if (previous === 0) {
+        db.createObjectStore('documents');
+        db.createObjectStore('sources');
+        db.createObjectStore('excerpts');
+      }
+      const search = db.createObjectStore('search');
+      search.createIndex('term', 'terms', { multiEntry: true });
+      if (previous === 1) {
+        for (const item of await tx.objectStore('documents').getAll()) {
+          if (!item.share || !item.hasText) continue;
+          const parts = await tx.objectStore('excerpts').get(item.id);
+          if (parts) await search.put(indexTerms(parts), item.id);
+        }
+      }
+    },
+  });
+}
+
+let connection: ReturnType<typeof connect> | undefined;
+function database() {
+  return connection ??= connect().catch((error) => {
+    connection = undefined;
+    throw error;
+  });
+}
+
+async function fingerprint(bytes: ArrayBuffer) {
+  const hash = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+export async function saveDocument(file: File, options: Options): Promise<void> {
+  if (file.size > 20 * 1024 * 1024) throw new Error('Choose a file of 20 MiB or less.');
+  const { mode, location } = options;
+  const handle = mode === 'reference' ? options.handle : undefined;
+  if (mode !== 'reference' && options.text.length > 200_000) throw Error('Text exceeds 200,000 characters.');
+  const text = mode === 'reference' ? [] : chunks(options.text);
+  if (mode === 'text' && !text.length) throw Error('Extract text before saving.');
+  const id = crypto.randomUUID();
+  const info: DocumentInfo = {
+    id, name: file.name, size: file.size, type: file.type, createdAt: Date.now(),
+    mode, share: false, location, hasText: text.length > 0, linked: !!handle,
+  };
+  const bytes = await file.arrayBuffer();
+  const source: Source = { digest: await fingerprint(bytes), handle };
+  if (mode === 'copy') {
+    source.copy = new File([bytes], file.name, { type: file.type, lastModified: file.lastModified });
+  }
+
+  const tx = (await database()).transaction(stores, 'readwrite');
+  await Promise.all([
+    tx.objectStore('sources').add(source, id),
+    tx.objectStore('documents').add(info, id),
+    text.length ? tx.objectStore('excerpts').add(text, id) : undefined,
+    tx.done,
+  ]);
+}
+
+export async function listDocuments(): Promise<DocumentInfo[]> {
+  const records = await (await database()).getAll('documents');
+  return records.sort((a, b) => b.createdAt - a.createdAt);
+}
+
+async function lookup(id: string) {
+  const tx = (await database()).transaction(['documents', 'sources']);
+  const [info, source] = await Promise.all([
+    tx.objectStore('documents').get(id), tx.objectStore('sources').get(id),
+  ]);
+  if (!info || !source) throw new Error('Document not found.');
+  return { info, source };
+}
+
+async function verify(file: File, info: DocumentInfo, source: Source) {
+  if (file.name !== info.name || file.size !== info.size ||
+      await fingerprint(await file.arrayBuffer()) !== source.digest) {
+    throw new Error('The file has changed or does not match. Import it again.');
+  }
+}
+
+export async function verifyReselection(id: string, file: File): Promise<void> {
+  const { info, source } = await lookup(id);
+  await verify(file, info, source);
+}
+
+export async function getDocumentFile(id: string): Promise<File> {
+  const { info, source } = await lookup(id);
+  if (source.copy) return source.copy;
+  if (info.mode === 'text') throw new Error('Only extracted text was saved.');
+  if (!source.handle) throw new Error('Reselect the original file.');
+  const file = await source.handle.getFile().catch(() => {
+    throw new Error('File access unavailable. Reselect the original file.');
+  });
+  await verify(file, info, source);
+  return file;
+}
+
+export async function deleteDocument(id: string): Promise<void> {
+  const tx = (await database()).transaction(stores, 'readwrite');
+  await Promise.all([...stores.map((store) => tx.objectStore(store).delete(id)), tx.done]);
+}
+
+export async function setDocumentSharing(id: string, share: boolean): Promise<void> {
+  const tx = (await database()).transaction(['documents', 'search', 'excerpts'], 'readwrite');
+  const documents = tx.objectStore('documents');
+  const info = await documents.get(id);
+  if (!info) throw new Error('Document not found.');
+  const parts = share && info.hasText ? await tx.objectStore('excerpts').get(id) : undefined;
+  const search = tx.objectStore('search');
+  await Promise.all([
+    parts ? search.put(indexTerms(parts), id) : search.delete(id),
+    documents.put({ ...info, share: !!parts }, id), tx.done,
+  ]);
+}
+
+export async function documentText(id: string) {
+  const parts = await (await database()).get('excerpts', id);
+  if (!parts) throw Error('No saved text for this document.');
+  return parts.join('\n\n');
+}
+
+export async function documentExcerpts(query: string): Promise<string[]> {
+  const terms = new Set([...keywords(query)].slice(0, 40));
+  if (!terms.size) return [];
+  const tx = (await database()).transaction(['documents', 'excerpts', 'search']);
+  const index = tx.objectStore('search').index('term');
+  // Find candidate IDs before loading any text. Original files are never read here.
+  const hits = await Promise.all([...terms].map((term) => index.getAllKeys(term)));
+  const matches: ReturnType<typeof rankExcerpts> = [];
+  for (const id of new Set(hits.flat())) {
+    const info = await tx.objectStore('documents').get(id);
+    if (info?.share !== true || !info.hasText) continue;
+    const parts = await tx.objectStore('excerpts').get(info.id);
+    if (parts) matches.push(...rankExcerpts(terms, info.name, parts));
+  }
+  return matches.sort((a, b) => b.score - a.score).slice(0, 3).map(({ text }) => text);
+}

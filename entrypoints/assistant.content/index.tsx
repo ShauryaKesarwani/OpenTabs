@@ -8,6 +8,10 @@ import { isDemoFixture, isDemoMessage } from '../../src/protocol/demo-form';
 import { getAssistantVisibility } from '../../src/settings/assistant-visibility';
 import { FloatingAssistant } from '../../src/ui/FloatingAssistant';
 import { createDemoFeedback } from '../../src/ui/demo-feedback';
+import { installShortcut } from '../../src/ui/shortcut';
+import { createPageTools } from '../../src/browser/page-tools';
+import { handleAttachment } from '../../src/browser/attachment';
+import { documentKey } from '../../src/ui/agent-client';
 import styles from './style.css?inline';
 
 export default defineContentScript({
@@ -20,11 +24,12 @@ export default defineContentScript({
     let assistantContainer: HTMLElement | undefined;
     let openVersion = 0;
     const demo = isDemoFixture(location.href);
+    const pageTools = createPageTools();
     const feedback = createDemoFeedback();
-    const handleDemoForm = createDemoFormHandler((inputs) => {
-      if (!feedbackLayer) return;
+    const handleDemoForm = createDemoFormHandler(async (input) => {
+      if (!feedbackLayer) throw new Error('Demo closed');
       const button = assistantContainer?.querySelector('.character')?.getBoundingClientRect();
-      feedback.show(feedbackLayer, inputs, {
+      return feedback.move(feedbackLayer, input, {
         x: button?.left ?? window.innerWidth - 24,
         y: button?.top ?? window.innerHeight - 24,
       });
@@ -68,18 +73,32 @@ export default defineContentScript({
       return mounting;
     }
 
+    function open() {
+      openVersion += 1;
+      return mount().then(render);
+    }
+    ctx.onInvalidated(installShortcut(() => void open().catch(() => {})));
     const onMessage: Parameters<typeof browser.runtime.onMessage.addListener>[0] = (message, sender, respond) => {
-      if (sender.id !== browser.runtime.id || sender.tab) return;
+      if (sender.id !== browser.runtime.id) return;
+      if (sender.url?.split('#')[0] === browser.runtime.getURL('/options.html')) {
+        respond(handleAttachment(message));
+        return;
+      }
+      if (sender.tab) return;
+      if (message?.type === 'agent-page' && message.documentKey === documentKey && message.url === location.href) {
+        void pageTools(message.action).then(respond, () => respond({ error: 'Page tool failed.' }));
+        return true;
+      }
       if (!isDemoMessage(message, openAssistantMessage.type)) {
         const result = handleDemoForm(message);
+        if (result instanceof Promise) {
+          void result.then(respond, () => respond({ error: 'Demo interrupted.' }));
+          return true;
+        }
         if (result) respond(result);
         return;
       }
-      openVersion += 1;
-      void mount().then(() => {
-        render();
-        respond(true);
-      }, () => respond(false));
+      void open().then(() => respond(true), () => respond(false));
       return true;
     };
     browser.runtime.onMessage.addListener(onMessage);

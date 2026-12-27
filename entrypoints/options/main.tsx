@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { getAssistantVisibility, setAssistantVisibility } from '../../src/settings/assistant-visibility';
 import { ProviderSettingsForm } from './ProviderSettingsForm';
+import { MemorySettings } from './MemorySettings';
+import { DocumentSettings } from './DocumentSettings';
 import './style.css';
 
 function Settings() {
@@ -33,6 +35,7 @@ function Settings() {
   return (
     <main>
       <h1>OpenTabs Settings</h1>
+      <DocumentSettings />
       <label className="visibility-setting">
         <input type="checkbox" checked={visible === true} disabled={visible === null || saving}
           onChange={(event) => void save(event.currentTarget.checked)} />
@@ -40,6 +43,7 @@ function Settings() {
       </label>
       <p role="status">{status}</p>
       <ProviderSettingsForm />
+      <MemorySettings />
     </main>
   );
 }

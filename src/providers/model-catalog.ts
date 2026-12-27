@@ -1,7 +1,9 @@
 import type { ProviderEndpoint } from '../settings/provider';
-import { providerFetch, readProviderBytes } from './openai-http';
+import { providerFetch, readProviderBytes } from './openai-http.ts';
 
-export type CatalogModel = { id: string; imageInput?: boolean };
+export type Capability = 'imageInput' | 'stt' | 'tts';
+// null records conflicting claims, so a fallback cannot silently override them.
+export type CatalogModel = { id: string } & Partial<Record<Capability, boolean | null>>;
 
 function readImageInput(model: object): boolean | undefined {
   // OpenRouter exposes the input list under architecture; some compatible APIs return it directly.
@@ -14,35 +16,69 @@ function readImageInput(model: object): boolean | undefined {
   return modalities.some((entry: string) => entry.trim().toLowerCase() === 'image');
 }
 
+function record(model: CatalogModel, key: Capability, value: unknown) {
+  if (typeof value !== 'boolean') return;
+  model[key] = model[key] === undefined || model[key] === value ? value : null;
+}
+
+// Audio modalities alone don't imply support for the dedicated speech endpoints.
+function readSpeech(model: CatalogModel, item: object) {
+  const flags = 'capabilities' in item ? item.capabilities : undefined;
+  for (const source of [item, flags]) {
+    if (!source || typeof source !== 'object') continue;
+    if ('stt' in source) record(model, 'stt', source.stt);
+    if ('tts' in source) record(model, 'tts', source.tts);
+    if ('speech_to_text' in source) record(model, 'stt', source.speech_to_text);
+    if ('text_to_speech' in source) record(model, 'tts', source.text_to_speech);
+  }
+  for (const endpoints of ['supported_endpoints' in item && item.supported_endpoints,
+    'endpoints' in item && item.endpoints]) {
+    if (!Array.isArray(endpoints)) continue;
+    for (const path of endpoints as unknown[]) {
+      if (typeof path !== 'string') continue;
+      if (/^\/?(?:(?:api\/)?v1\/)?audio\/transcriptions$/.test(path)) record(model, 'stt', true);
+      if (/^\/?(?:(?:api\/)?v1\/)?audio\/speech$/.test(path)) record(model, 'tts', true);
+    }
+  }
+}
+
 function readModels(payload: unknown): CatalogModel[] | null {
   if (!payload || typeof payload !== 'object' || !('data' in payload) || !Array.isArray(payload.data)) return null;
-  const models = new Map<string, Set<boolean>>();
+  const models = new Map<string, CatalogModel>();
   for (const item of payload.data as unknown[]) {
     if (!item || typeof item !== 'object' || !('id' in item) ||
         typeof item.id !== 'string' || !item.id.trim() || item.id.length > 200) continue;
-    const capabilities = models.get(item.id) ?? new Set<boolean>();
-    const imageInput = readImageInput(item);
-    if (imageInput !== undefined) capabilities.add(imageInput);
-    models.set(item.id, capabilities);
+    const model = models.get(item.id) ?? { id: item.id };
+    record(model, 'imageInput', readImageInput(item));
+    readSpeech(model, item);
+    models.set(item.id, model);
   }
-  return [...models.keys()].sort().map((id) => {
-    const capabilities = models.get(id);
-    return { id, imageInput: capabilities?.size === 1 ? capabilities.values().next().value : undefined };
-  });
+  return [...models.values()].sort((a, b) => a.id.localeCompare(b.id));
 }
 
 // OpenAI's /models does not expose modalities. These exact IDs come from its model documentation.
-const openAiImageInputs = new Map([
-  ['gpt-4o-mini', true], ['gpt-4o-mini-2024-07-18', true],
-  ['gpt-4.1', true], ['gpt-4.1-mini', true], ['gpt-5.4', true],
-  ['gpt-3.5-turbo', false],
+// https://developers.openai.com/api/docs/guides/speech-to-text/
+// https://developers.openai.com/api/docs/guides/text-to-speech/
+const vision = { imageInput: true, stt: false, tts: false };
+const transcription = { stt: true, tts: false };
+const synthesis = { stt: false, tts: true };
+const openAiModels = new Map<string, Partial<Record<Capability, boolean>>>([
+  ['gpt-4o-mini', vision], ['gpt-4o-mini-2024-07-18', vision],
+  ['gpt-4.1', vision], ['gpt-4.1-mini', vision], ['gpt-5.4', vision],
+  ['gpt-3.5-turbo', { imageInput: false, stt: false, tts: false }],
+  ['whisper-1', transcription], ['gpt-transcribe', transcription],
+  ['gpt-4o-transcribe', transcription], ['gpt-4o-transcribe-diarize', transcription],
+  ['gpt-4o-mini-transcribe', transcription], ['gpt-4o-mini-transcribe-2025-12-15', transcription],
+  ['tts-1', synthesis], ['tts-1-hd', synthesis], ['gpt-4o-mini-tts', synthesis],
+  ['gpt-4o-mini-tts-2025-03-20', synthesis], ['gpt-4o-mini-tts-2025-12-15', synthesis],
 ]);
 
-export function selectedModelVision(baseUrl: string, model: string, models?: CatalogModel[]) {
-  const reported = models?.find(({ id }) => id === model)?.imageInput;
+export function modelSupport(baseUrl: string, model: CatalogModel, capability: Capability) {
+  const reported = model[capability];
+  if (reported === null) return;
   if (reported !== undefined) return { supported: reported, source: 'provider model list' };
   if (baseUrl.trim().replace(/\/+$/, '') !== 'https://api.openai.com/v1') return;
-  const documented = openAiImageInputs.get(model);
+  const documented = openAiModels.get(model.id)?.[capability];
   if (documented !== undefined) return { supported: documented, source: 'OpenAI model docs' };
 }
 

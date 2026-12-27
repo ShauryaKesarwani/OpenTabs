@@ -1,0 +1,237 @@
+import { browser } from 'wxt/browser';
+import { agentRequest, type AgentReply, type AgentStart, type Progress } from '../protocol/agent';
+import { agentProvider } from '../providers/agent';
+import { getProviderSettings } from '../settings/provider';
+import { canShareContext } from '../settings/browser-context';
+import { browserExecutor, type Scope } from '../browser/agent-executor';
+import { remember, relevantMemories } from '../memory';
+import { completedSteps, nextDecision, type Context, type Decision } from './loop';
+import { checkpoint as save, recoverCheckpoints } from './checkpoint';
+import { matches, resumedContext, type Continuation } from './continuation';
+import { installHandoffs, ordered, peek, replace } from './handoffs';
+
+type Pending = Extract<Decision, { action: unknown }> & Progress;
+type Task = {
+  start: AgentStart;
+  scope: Scope;
+  context: Context;
+  abort: AbortController;
+  pending?: Pending;
+  todos: string[];
+  deadline: number;
+  privateTab: boolean;
+  stopped?: boolean;
+  timeout?: ReturnType<typeof setTimeout>;
+};
+const tasks = new Map<number, Task>();
+
+function checkpoint(task: Task, state: string) {
+  return save(task.scope.tabId, task.start.taskId, completedSteps(task.context), state);
+}
+
+function cancel(task: Task, reason: string) {
+  clearTimeout(task.timeout);
+  task.abort.abort();
+  if (tasks.get(task.scope.tabId) !== task) return Promise.resolve();
+  tasks.delete(task.scope.tabId);
+  return checkpoint(task, reason);
+}
+
+async function advance(task: Task, pending?: Pending, answer?: string): Promise<AgentReply> {
+  const { context, start, scope, abort } = task;
+  const signal = abort.signal;
+  if (Date.now() > task.deadline) throw new Error('Expired task');
+  const settings = await getProviderSettings();
+  signal.throwIfAborted();
+  if (start.browserMode && !await canShareContext()) {
+    await cancel(task, 'no permission');
+    return { error: 'Allow page and browsing data in the OpenTabs toolbar popup first.' };
+  }
+  if (!settings || settings.baseUrl !== start.baseUrl || settings.model !== start.model) {
+    throw new Error('Provider changed');
+  }
+  const executor = browserExecutor(scope, signal);
+  if (pending) {
+    if (pending.prompt?.kind === 'approval' && answer !== 'Allow once') {
+      await cancel(task, 'declined');
+      return { text: 'Action declined. Task stopped.' };
+    }
+    if (pending.prompt && !answer?.trim()) throw new Error('Missing answer');
+    const { action, id } = pending;
+    await checkpoint(task, `before:${action.tool}`);
+    signal.throwIfAborted();
+    if (action.tool === 'navigate' || action.tool === 'switch_tab') {
+      return ordered(async () => {
+        if (action.tool === 'switch_tab' && tasks.has(action.tabId)) throw new Error('Destination busy');
+        const target = await executor.execute(action, pending.prompt, answer);
+        // The initiating document may already have unloaded. Only a successful browser
+        // dispatch can create a handoff; never replay an uncertain navigation.
+        if (!target || !('tabId' in target) || typeof target.tabId !== 'number' ||
+            !('url' in target) || typeof target.url !== 'string' || task.stopped) throw new Error('Stopped');
+        if (!task.privateTab && (target.tabId === scope.tabId || !tasks.has(target.tabId))) {
+          await replace(target.tabId, {
+            tabId: target.tabId, url: target.url, windowId: scope.windowId,
+            arriving: action.tool === 'navigate', action, id, taskId: crypto.randomUUID(),
+            previousTools: [...(context.previousTools ?? []), ...context.steps.map(step => step.action.tool)],
+            goal: start.messages.at(-1)!.content, model: start.model, baseUrl: start.baseUrl,
+            deadline: task.deadline, expires: Math.min(task.deadline, Date.now() + 120000),
+          });
+          if (task.stopped) await replace(target.tabId);
+        }
+        await cancel(task, 'navigation requested');
+        return { text: task.privateTab ? 'Navigation requested. Task ended in private browsing.'
+          : 'Navigation requested. Open OpenTabs on the destination and choose Resume.' };
+      });
+    }
+    const result = await executor.execute(action, pending.prompt, answer);
+    signal.throwIfAborted();
+    if (['click', 'type', 'scroll', 'wait', 'read'].includes(action.tool)) {
+      // Keep one live snapshot, not a sequence of expired element handles.
+      context.observation = action.tool === 'read'
+        ? { origin: new URL(scope.url).origin, currentPage: result, openTabs: await executor.tabs() }
+        : await executor.observe();
+    }
+    context.steps.push({ action, id, result: action.tool === 'read' ? { refreshed: true } : result });
+    if (action.tool === 'todos') task.todos = action.items;
+  } else {
+    await checkpoint(task, 'started');
+    if (start.browserMode) context.observation = await executor.observe();
+  }
+  signal.throwIfAborted();
+  await checkpoint(task, 'deciding');
+  // A user can delete a source or revoke sharing while a tool waits for confirmation.
+  const [current, memories] = await Promise.all([
+    getProviderSettings(),
+    task.privateTab ? [] : relevantMemories(start.messages.at(-1)!.content),
+  ]);
+  context.memories = memories;
+  if (!current || current.baseUrl !== settings.baseUrl || current.model !== settings.model ||
+      current.apiKey !== settings.apiKey || (start.browserMode && !await canShareContext())) {
+    throw new Error('Settings changed');
+  }
+  const decision = await nextDecision(context, agentProvider(settings), signal);
+  if ('text' in decision) {
+    await cancel(task, 'finished');
+    return decision;
+  }
+  const prompt = await executor.prompt(decision.action);
+  signal.throwIfAborted();
+  const progress = { turn: crypto.randomUUID(), prompt, todos: task.todos,
+    status: `Step ${completedSteps(context) + 1} · ${decision.action.tool}` };
+  task.pending = { ...decision, ...progress };
+  await checkpoint(task, prompt ? 'awaiting user' : 'ready');
+  return progress;
+}
+
+export function installAgent() {
+  installHandoffs();
+  // A restarted worker has no valid document handles or live approvals.
+  const recovered = recoverCheckpoints();
+  function interrupt(tabId: number) {
+    const task = tasks.get(tabId);
+    if (task) void cancel(task, 'interrupted');
+  }
+  function begin(start: AgentStart, scope: Scope, privateTab: boolean, item?: Continuation): Task {
+    const deadline = item?.deadline ?? Date.now() + 240000;
+    const task: Task = { start, scope, privateTab, abort: new AbortController(), todos: [], deadline,
+      context: item ? resumedContext(item)
+        : { messages: start.messages, browserMode: start.browserMode, steps: [], memories: [] } };
+    tasks.set(scope.tabId, task);
+    task.timeout = setTimeout(() => {
+      if (tasks.get(scope.tabId) === task) interrupt(scope.tabId);
+    }, deadline - Date.now());
+    return task;
+  }
+  browser.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'local' || !changes.openAiCompatibleProvider) return;
+    for (const task of tasks.values()) {
+      task.stopped = true;
+      interrupt(task.scope.tabId);
+    }
+  });
+  browser.tabs.onUpdated.addListener((id, change) => {
+    if (change.status === 'loading' || change.url) interrupt(id);
+  });
+  browser.tabs.onRemoved.addListener((id) => {
+    interrupt(id);
+    void browser.storage.session.remove(`agent:${id}`);
+  });
+  browser.runtime.onMessage.addListener((message: unknown, sender, respond) => {
+    const tab = sender.tab;
+    if (sender.id !== browser.runtime.id || sender.frameId !== 0 || !tab?.id ||
+        !sender.url || !/^https?:\/\//.test(sender.url)) return;
+    const parsed = agentRequest.safeParse(message);
+    if (!parsed.success) return;
+    const request = parsed.data;
+    if (request.type === 'remember') {
+      if (tab.incognito) { respond({ error: 'Memory is disabled in private tabs.' }); return; }
+      void remember(request.text).then(() => respond({ text: 'Saved locally in Settings.' }),
+        () => respond({ error: 'Could not save this memory.' }));
+      return true;
+    }
+    const tabId = tab.id;
+    const scope = { tabId, windowId: tab.windowId, url: sender.url, documentId: sender.documentId,
+      documentKey: request.documentKey };
+    let task = tasks.get(tabId);
+    let pending: Pending | undefined;
+    if (request.type === 'agent-offer' || request.type === 'agent-resume' || request.type === 'agent-discard') {
+      let resumed: Task | undefined;
+      void ordered(async (): Promise<AgentReply | Task> => {
+        const item = peek(tabId);
+        const unavailable = { error: 'Resume unavailable. Review the destination and settings.' };
+        if (!item || tab.incognito || tasks.has(tabId) || item.url !== scope.url ||
+            item.windowId !== scope.windowId || ('taskId' in request && request.taskId !== item.taskId)) {
+          return request.type === 'agent-offer' ? { offer: null } : unavailable;
+        }
+        if (request.type === 'agent-discard') {
+          await replace(tabId);
+          return { text: 'Discarded.' };
+        }
+        const [settings, destination] = await Promise.all([getProviderSettings(), browser.tabs.get(tabId)]);
+        if (!settings || !matches(item, scope, settings) || !matches(item, scope, request) ||
+            !destination.active || destination.windowId !== scope.windowId ||
+            (destination.url && destination.url !== scope.url) ||
+            !await canShareContext()) return unavailable;
+        if (request.type === 'agent-offer') {
+          const { taskId, goal, expires } = item;
+          return { offer: { taskId, goal, expires } };
+        }
+        if (tasks.has(tabId) || item.expires <= Date.now()) return unavailable;
+        resumed = begin({ ...request, type: 'agent-start', browserMode: true,
+          messages: [{ role: 'user', content: item.goal }] }, scope, false, item);
+        await replace(tabId);
+        return resumed;
+      }).then(result => 'abort' in result ? advance(result) : result).then(respond, () => {
+        if (resumed && tasks.get(tabId) === resumed) interrupt(tabId);
+        respond({ error: 'Resume interrupted. Check the page and provider settings.' });
+      });
+      return true;
+    }
+    if (request.type === 'agent-start') {
+      if (task && task.deadline < Date.now()) interrupt(tabId);
+      if (tasks.has(tabId)) { respond({ error: 'A task is already running.' }); return; }
+      void ordered(() => replace(tabId));
+      task = begin(request, scope, tab.incognito);
+    } else {
+      if (!task || task.start.taskId !== request.taskId || task.scope.documentKey !== scope.documentKey ||
+          task.scope.url !== scope.url || task.scope.documentId !== scope.documentId) {
+        respond({ error: 'Task interrupted. Check the page before starting again.' });
+        return;
+      }
+      if (request.type === 'agent-stop') {
+        task.stopped = true;
+        void cancel(task, 'stopped').then(() => respond({ text: 'Stopped.' }));
+        return true;
+      }
+      if (task.pending?.turn !== request.turn) { respond({ error: 'Expired step.' }); return; }
+      pending = task.pending;
+      task.pending = undefined;
+    }
+    const active = task;
+    void recovered.then(() => advance(active, pending, request.type === 'agent-next' ? request.answer : undefined)).then(respond, () => {
+      if (tasks.get(tabId) === active) interrupt(tabId);
+      respond({ error: 'Task interrupted. Check the page, provider settings and tool support before retrying.' });
+    });
+    return true;
+  });
+}

@@ -1,0 +1,27 @@
+import { z } from './schema.ts';
+
+const task = { taskId: z.uuid(), documentKey: z.uuid() };
+const provider = { baseUrl: z.string().max(2048), model: z.string().max(200) };
+export const agentRequest = z.discriminatedUnion('type', [
+  z.strictObject({ type: z.literal('agent-start'), ...task, browserMode: z.boolean(),
+    ...provider,
+    messages: z.array(z.strictObject({ role: z.enum(['user', 'assistant']), content: z.string().min(1).max(8000) }))
+      .min(1).max(16).refine((items) => items.at(-1)?.role === 'user') }),
+  z.strictObject({ type: z.literal('agent-next'), ...task, turn: z.uuid(), answer: z.string().max(1000).optional() }),
+  z.strictObject({ type: z.literal('agent-stop'), ...task }),
+  z.strictObject({ type: z.literal('agent-offer'), documentKey: z.uuid(), ...provider }),
+  z.strictObject({ type: z.literal('agent-resume'), ...task, ...provider }),
+  z.strictObject({ type: z.literal('agent-discard'), ...task }),
+  z.strictObject({ type: z.literal('remember'), text: z.string().trim().min(1).max(500) }),
+]);
+
+export type AgentRequest = z.infer<typeof agentRequest>;
+export type AgentStart = Extract<AgentRequest, { type: 'agent-start' }>;
+export type Progress = {
+  turn: string;
+  status: string;
+  todos: string[];
+  prompt?: { kind: 'approval' | 'question'; text: string; choices: string[]; destination?: string };
+};
+export type Offer = { taskId: string; goal: string; expires: number };
+export type AgentReply = Progress | { text: string } | { error: string } | { offer: Offer | null };

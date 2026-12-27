@@ -3,13 +3,12 @@ import { maxAudioBytes, maxMessageLength, maxSpeechAudioBytes, type AssistantRep
 import { getProviderSettings, providerPermission, publicProvider, speechProvider } from '../settings/provider';
 import { providerFetch, readProviderBytes } from './openai-http';
 
-export async function handleProviderRequest(request: AssistantRequest): Promise<AssistantReply> {
+export async function handleProviderRequest(request: Exclude<AssistantRequest, { type: 'chat' }>): Promise<AssistantReply> {
   const settings = await getProviderSettings();
   if (request.type === 'provider-info') return { provider: settings ? publicProvider(settings) : null };
   if (!settings) return { error: 'Configure your provider in OpenTabs Settings.' };
 
-  const provider = request.type === 'chat' ? settings
-    : speechProvider(settings, request.type === 'transcribe' ? 'stt' : 'tts');
+  const provider = speechProvider(settings, request.type === 'transcribe' ? 'stt' : 'tts');
   const { model } = provider;
   if (!model || request.baseUrl !== provider.baseUrl || request.model !== model) {
     return { error: 'Provider settings changed. Review the destination and try again.' };
@@ -32,14 +31,10 @@ export async function handleProviderRequest(request: AssistantRequest): Promise<
       form.set('model', model);
       body = form;
       path = 'audio/transcriptions';
-    } else if (request.type === 'speech') {
+    } else {
       headers.set('Content-Type', 'application/json');
       body = JSON.stringify({ model, input: request.input, voice: 'alloy', response_format: 'mp3' });
       path = 'audio/speech';
-    } else {
-      headers.set('Content-Type', 'application/json');
-      body = JSON.stringify({ model, messages: request.messages });
-      path = 'chat/completions';
     }
 
     const response = await providerFetch(provider, path, { method: 'POST', headers, body });
@@ -56,7 +51,7 @@ export async function handleProviderRequest(request: AssistantRequest): Promise<
     }
 
     const data = await response.json();
-    const result: unknown = request.type === 'transcribe' ? data?.text : data?.choices?.[0]?.message?.content;
+    const result: unknown = data?.text;
     if (typeof result !== 'string' || !result.trim()) return { error: 'The provider returned no text.' };
     return { text: result.trim().slice(0, maxMessageLength) };
   } catch {

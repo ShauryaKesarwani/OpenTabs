@@ -4,7 +4,7 @@ OpenTabs is a local-first browser assistant project. This scaffold uses WXT, Rea
 
 ## Develop in Zen or Firefox
 
-Install Node.js 22.12 or later, then run `npm ci`.
+Install Node.js 22.13 or a current Node 24 LTS release, then run `npm ci`.
 
 **Current profile.** Run `npm run dev:firefox`. In your open Zen or Firefox window, go to `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on**, and select `.output/firefox-mv3-dev/manifest.json`. Keep the dev server running for hot reload. If you restart the dev server, click **Reload** on the add-on card to reconnect it. [Mozilla's temporary installation guide](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/)
 
@@ -16,7 +16,7 @@ To select a specific browser or use a custom install, set `OPENTABS_FIREFOX_BINA
 
 - `npm run dev` starts the Chrome development build.
 - `npm run build` builds to `.output/chrome-mv3`. In Chrome (`chrome://extensions`) or Edge (`edge://extensions`), enable **Developer mode** and use **Load unpacked** with that directory.
-- `npm test` checks the chat, speech and demo message validators.
+- `npm test` covers the agent limits, tool inputs, memory, speech, shortcuts and demo protocol. Set `CHROMIUM_BIN` to Chromium's `headless_shell` to include the DOM fixture.
 - `npm run typecheck` checks TypeScript. `npm run lint:firefox` validates the Firefox build after `npm run build:firefox`.
 
 ## Open the assistant in Zen or Firefox
@@ -28,9 +28,35 @@ To select a specific browser or use a custom install, set `OPENTABS_FIREFOX_BINA
 
 Chat uses `/chat/completions`, dictation uses `/audio/transcriptions`, and TTS uses the compatible `/audio/speech` API with MP3 output and the `alloy` voice. A model list does not confirm support for any of those operations. API keys are stored in the browser profile without additional encryption. Page access is granted for the active tab when the toolbar popup opens. Protected browser pages cannot host the overlay. The development fixture still mounts the blob automatically.
 
+**Load models** also labels STT and TTS options using endpoint metadata or known official OpenAI IDs. Unknown means the provider did not supply conclusive evidence. You can still try a manual ID.
+
+## Browser tasks and memory
+
+Hold **right Ctrl** for half a second on the fixture or a page where OpenTabs is loaded. To use the shortcut on future visits, enable it for that site in the popup. Site grants cover the selected scheme and hostname across ports. Disabling registration applies on reload; remove the site permission in browser settings if it is no longer needed. **Enter** sends, **Shift+Enter** inserts a line break.
+
+Enable **Browser tools** in the panel to send filtered visible text and field labels to your configured model. Use **Grant tab access** in the popup to also include ordinary tab titles and origins from this window. Firefox may require a separate data grant in the popup. Visible text and titles can contain personal information. Choose a model supporting single function calls via Chat Completions.
+
+Try “Read this page, ask what name to use, then fill Full name.” Check the proposed target and text before allowing an edit. **Stop** cancels remaining steps and keeps completed edits. After approved navigation or a tab switch, open the assistant on the destination and choose **Resume** within two minutes. Unplanned navigation still interrupts the task. See [agent scope and limitations](docs/agent.md).
+
+Send `/remember I prefer morning flights` or `Remember that I prefer morning flights` to save locally without calling a model. **Settings → Memories** lets you edit, delete, export and opt individual notes into keyword-based retrieval for the configured chat provider. Private tabs cannot save or retrieve memories.
+
+## Files and application forms
+
+Choose **Add files / Documents** in the assistant or open **Settings → Document library**. Drop files into the extension page or choose **Add files**. Review each file before saving. Supported formats: PDF, PNG, JPEG, WebP, UTF-8 TXT and Markdown, up to 20 MiB each.
+
+- **A copy** keeps the bytes in this browser profile. Enable text extraction to make a résumé searchable.
+- **Extracted text only** saves searchable passages without an attachable original. Review the preview first. Text extraction supports up to 100 PDF pages and 200,000 characters. Images and scanned documents have no OCR.
+- **A reference** stores identifying metadata and a fingerprint. On supporting browsers, **Add files** can save a file handle. A location note is only a reminder: if access expires or the file was dropped, reselect the original. Changed files must be imported again.
+
+**Share relevant text** lets the configured chat provider receive up to three matching passages with source names per query. Leave it off to keep the document out of chat. To use it, mention specific terms, e.g. “Use the university and graduation details in my résumé; ask me about anything missing.”
+
+To attach a file, open **Add files / Documents** from the destination page. Select an empty, visible, labeled file field and a saved file, check the site, then choose **Attach once**. This permission expires after five minutes. The site can upload the file on selection, before a form is submitted. OpenTabs never submits the form. Try the local fixture with test files first. [Storage details and limitations](docs/documents.md).
+
 ## Floating assistant test
 
-Load the extension in your target browser, then run `npm run fixture` and open the full URL printed in the terminal: `http://127.0.0.1:4173/opentabs-fixture.html`. Click the blue character in the bottom-right corner, then choose **Fill demo form**. OpenTabs inspects the two fields, fills them with example data, and verifies the values in the page. A blue virtual cursor visits the verified fields and marks them with green outlines. With reduced motion enabled, you see static outlines. The fixture has no submit action and needs no model or API key. With the character focused, Escape closes the panel. Firefox and Zen remove temporary add-ons when restarted, so load the manifest again after a restart.
+Load the extension, run `npm run fixture`, and open `http://127.0.0.1:4173/opentabs-fixture.html`. Click the blue character and choose **Fill demo form**. The virtual cursor moves to each field before the edit; green outlines appear after verification. Reduced motion uses static outlines. The demo needs no provider and has no submit action.
+
+After the first field fills, click **Stop** or **Leave the demo page**. The second page has matching fields that should stay blank. To automate this check with a separate Playwright installation, set `NODE_PATH` to its `node_modules`, `CHROMIUM_BIN` to full Chromium, and run `node tests/demo.chromium.mjs` after `npm run build` with the fixture server running.
 
 ## Scaffold decisions
 
