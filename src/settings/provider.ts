@@ -1,4 +1,5 @@
 import { browser } from 'wxt/browser';
+import type { CatalogModel } from '../providers/model-catalog';
 
 export type ProviderEndpoint = {
   baseUrl: string;
@@ -11,13 +12,14 @@ export type SpeechSettings = {
 };
 
 export type ProviderSettings = ProviderEndpoint & {
+  chatMetadata?: CatalogModel;
   model: string;
   stt: SpeechSettings;
   tts: SpeechSettings;
 };
 
 type PublicModel = { baseUrl: string; model: string };
-export type PublicProvider = PublicModel & { stt: PublicModel; tts: PublicModel };
+export type PublicProvider = PublicModel & { chatMetadata?: CatalogModel; stt: PublicModel; tts: PublicModel };
 
 const key = 'openAiCompatibleProvider';
 export const providerDefaults: ProviderSettings = {
@@ -75,7 +77,16 @@ export async function getProviderSettings(): Promise<ProviderSettings | null> {
   try {
     const legacyModel = 'transcriptionModel' in stored && typeof stored.transcriptionModel === 'string'
       ? stored.transcriptionModel : '';
+    const metadata = values.chatMetadata;
+    const chatMetadata: CatalogModel = { id: values.model };
+    if (metadata?.id === values.model) {
+      for (const key of ['imageInput', 'stt', 'tts'] as const) {
+        const flag = metadata[key];
+        if (typeof flag === 'boolean' || flag === null) chatMetadata[key] = flag;
+      }
+    }
     return {
+      chatMetadata,
       baseUrl: normalizeBaseUrl(values.baseUrl), apiKey: values.apiKey, model: values.model,
       stt: readSpeechSettings('stt' in stored ? stored.stt : undefined, legacyModel),
       tts: readSpeechSettings('tts' in stored ? stored.tts : undefined),
@@ -95,6 +106,7 @@ export function publicProvider(settings: ProviderSettings): PublicProvider {
   }
   return {
     ...publicModel(settings),
+    chatMetadata: settings.chatMetadata,
     stt: publicModel(speechProvider(settings, 'stt')),
     tts: publicModel(speechProvider(settings, 'tts')),
   };

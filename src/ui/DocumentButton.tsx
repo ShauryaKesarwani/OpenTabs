@@ -2,13 +2,13 @@ import { useState } from 'react';
 import { openLibrary } from '../browser/attachment';
 
 export function DocumentButton() {
-  const [failed, setFailed] = useState(false);
+  const [error, setError] = useState('');
   return <div>
     <button type="button" className="chat-button" onClick={(event) => {
       if (!event.nativeEvent.isTrusted) return;
-      setFailed(false);
-      void openLibrary().catch(() => setFailed(true));
+      setError('');
+      void openLibrary().then(setError, () => setError('OpenTabs disconnected. Refresh this page and reopen the assistant.'));
     }}>Add files / Documents</button>
-    {failed && <p role="alert">Could not open Documents. Try Settings in a regular window.</p>}
+    {error && <p role="alert">{error}</p>}
   </div>;
 }

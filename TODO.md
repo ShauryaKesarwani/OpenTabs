@@ -52,6 +52,9 @@ See [PROJECT_BRIEF.md](PROJECT_BRIEF.md) for scope and acceptance checks.
   - [x] Add model discovery, a connection check, and separate or shared providers for STT and TTS. Verify with a localhost mock in Chromium.
   - [x] Show the selected chat model's advertised image-input support in Settings. Verify supported, unsupported and unknown in Chromium.
   - [x] Label discovered STT and TTS models with supported, unsupported or unknown.
+  - [x] Show Vision, STT and TTS badges together in settings and chat. Keep the selected chat model’s reported capabilities across reloads.
+  - [x] Verify Firefox development CSS maps, demo fill and opening the document library on the local fixture.
+  - [ ] Recheck reported demo and Documents failures in the affected Zen profile after refreshing the temporary extension and fixture.
   - [ ] Verify a second provider, session-only keys and endpoint-change warnings before sharing sensitive context.
 
 ## Knowledge MVP — local memory and files

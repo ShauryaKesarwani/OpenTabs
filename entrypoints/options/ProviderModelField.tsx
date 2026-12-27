@@ -1,22 +1,18 @@
 import { useState } from 'react';
 import { browser } from 'wxt/browser';
-import { listProviderModels, modelSupport, type Capability, type CatalogModel } from '../../src/providers/model-catalog';
+import { listProviderModels, type CatalogModel } from '../../src/providers/model-catalog';
+import { ModelBadges, optionLabel } from '../../src/ui/ModelBadges';
 import { normalizeBaseUrl, providerPermission, type ProviderEndpoint } from '../../src/settings/provider';
 
 const buttonClass = 'rounded-md border border-slate-400 px-2 py-1 text-sm disabled:opacity-50';
 
-const names = { imageInput: 'Vision', stt: 'STT', tts: 'TTS' };
-
-function supportLabel(support: ReturnType<typeof modelSupport>) {
-  return support ? support.supported ? 'Supported' : 'Not supported' : 'Unknown';
-}
-
-export function ProviderModelField({ endpoint, model, label, required, capability, onChange }: {
+export function ProviderModelField({ endpoint, model, label, required, metadata, onCatalog, onChange }: {
   endpoint: ProviderEndpoint;
   model: string;
   label: string;
   required?: boolean;
-  capability: Capability;
+  metadata?: CatalogModel;
+  onCatalog?: (result: { endpoint: ProviderEndpoint; models: CatalogModel[] }) => void;
   onChange: (value: string) => void;
 }) {
   const [pending, setPending] = useState(false);
@@ -25,9 +21,7 @@ export function ProviderModelField({ endpoint, model, label, required, capabilit
   }>();
   const current = result?.endpoint.baseUrl === endpoint.baseUrl && result.endpoint.apiKey === endpoint.apiKey
     ? result : undefined;
-  const selected = current?.models?.find(({ id }) => id === model.trim()) ?? { id: model.trim() };
-  const support = modelSupport(endpoint.baseUrl, selected, capability);
-  const name = names[capability];
+  const selected = current?.models?.find(({ id }) => id === model.trim()) ?? metadata ?? { id: model.trim() };
 
   async function query(loadModels: boolean) {
     if (pending) return;
@@ -44,6 +38,7 @@ export function ProviderModelField({ endpoint, model, label, required, capabilit
         setResult({ endpoint, status: reply.error });
         return;
       }
+      onCatalog?.({ endpoint, models: reply.models });
       setResult({
         endpoint,
         status: loadModels
@@ -67,6 +62,7 @@ export function ProviderModelField({ endpoint, model, label, required, capabilit
         className="rounded-md border border-slate-400 bg-white px-2 py-1 text-slate-950"
         onChange={(event) => onChange(event.target.value)} />
     </label>
+    {model.trim() && <ModelBadges url={endpoint.baseUrl} model={selected} />}
     <div className="flex flex-wrap gap-2">
       <button type="button" className={buttonClass} disabled={pending} onClick={() => void query(true)}>Load models</button>
       <button type="button" className={buttonClass} disabled={pending} onClick={() => void query(false)}>Check connection</button>
@@ -77,15 +73,11 @@ export function ProviderModelField({ endpoint, model, label, required, capabilit
         className="rounded-md border border-slate-400 bg-white px-2 py-1 text-slate-950">
         <option value="" disabled>Select a model ID</option>
         {current.models.map((item) => <option key={item.id} value={item.id}>
-          {item.id} · {name}: {supportLabel(modelSupport(endpoint.baseUrl, item, capability))}
+          {item.id} · {optionLabel(endpoint.baseUrl, item)}
         </option>)}
       </select>
     </label>}
-    {model.trim() && <p aria-live="polite" className="text-sm">
-      <strong>{capability === 'imageInput' ? 'Vision (image input)' : name}: </strong>
-      {supportLabel(support)} · {support?.source ?? (current?.models
-        ? 'No conclusive provider metadata.' : 'Load models to check provider metadata.')}
-    </p>}
+    <p className="text-xs">✓ Supported · × Not supported · ? Unknown. Load models to check provider metadata.</p>
     <p role="status" className="text-sm">{current?.status}</p>
   </div>;
 }

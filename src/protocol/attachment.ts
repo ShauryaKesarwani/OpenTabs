@@ -1,6 +1,6 @@
 import { z } from './schema';
 
-export const openDocuments = z.strictObject({ type: z.literal('open-documents'), ticket: z.uuid() });
+export const openDocuments = z.strictObject({ type: z.literal('open-documents'), ticket: z.uuid().optional() });
 export const attachmentRequest = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('attachment-targets'), ticket: z.uuid() }),
   z.strictObject({ type: z.literal('attach-once'), ticket: z.uuid(), index: z.int().min(0).max(9),

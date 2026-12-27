@@ -51,6 +51,8 @@ try {
     assert.fail(`Timed out: ${check}; checkpoints: ${JSON.stringify(tasks)}`);
   }
   async function click(label) {
+    // The bottom-anchored panel moves when the saved provider finishes loading.
+    if (label === 'Fill demo form') await until(async () => !await overlay('[role=status]', 'Loading settings…'));
     const point = await until(() => overlay('button', label));
     await page.mouse.click(point.x, point.y);
   }

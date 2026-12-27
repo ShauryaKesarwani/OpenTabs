@@ -28,7 +28,9 @@ To select a specific browser or use a custom install, set `OPENTABS_FIREFOX_BINA
 
 Chat uses `/chat/completions`, dictation uses `/audio/transcriptions`, and TTS uses the compatible `/audio/speech` API with MP3 output and the `alloy` voice. A model list does not confirm support for any of those operations. API keys are stored in the browser profile without additional encryption. Page access is granted for the active tab when the toolbar popup opens. Protected browser pages cannot host the overlay. The development fixture still mounts the blob automatically.
 
-**Load models** also labels STT and TTS options using endpoint metadata or known official OpenAI IDs. Unknown means the provider did not supply conclusive evidence. You can still try a manual ID.
+**Load models** shows Vision, STT and TTS for each model: ✓ supported, × not supported, ? unknown. **Save providers** keeps the selected chat model’s reported capabilities for the assistant. Reopen the panel to see them under the model ID. The separate speech settings show which models are actually configured for dictation and playback.
+
+After reloading a temporary extension, refresh any already-open fixture tabs to reconnect their content scripts. If the demo is interrupted, check the fields before retrying. Documents are unavailable in private tabs.
 
 ## Browser tasks and memory
 

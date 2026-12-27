@@ -6,7 +6,8 @@ function describe(input: HTMLInputElement) {
   if (!input.isConnected || input.type !== 'file' || input.files?.length ||
       input.matches(':disabled,[webkitdirectory]') || input.closest('[hidden],[inert]') ||
       !input.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return;
-  if (input.form && new URL(input.form.action, location.href).origin !== location.origin) return;
+  if (input.form && (!URL.canParse(input.form.action, location.href) ||
+      new URL(input.form.action, location.href).origin !== location.origin)) return;
   const label = input.labels?.[0]?.innerText || input.ariaLabel;
   return label?.trim().slice(0, 120);
 }
@@ -23,7 +24,9 @@ function snapshot() {
 let pending: ReturnType<typeof snapshot> | undefined;
 
 export async function openLibrary() {
-  const current = snapshot();
+  let current: ReturnType<typeof snapshot> | undefined;
+  // An incompatible page widget must not block access to the local library.
+  try { current = snapshot(); } catch { current = undefined; }
   pending = current;
   const expire = () => {
     if (pending === current) pending = undefined;
@@ -31,8 +34,13 @@ export async function openLibrary() {
   };
   window.addEventListener('pagehide', expire, { once: true });
   window.setTimeout(expire, 300_000);
-  const result = await browser.runtime.sendMessage({ type: 'open-documents', ticket: pending.ticket });
-  if (!result?.opened) throw Error('Could not open the document library.');
+  const result = await browser.runtime.sendMessage(current?.fields.length
+    ? { type: 'open-documents', ticket: current.ticket } : { type: 'open-documents' });
+  if (result?.opened) return '';
+  expire();
+  if (result?.privateTab) return 'Documents are disabled in private tabs. Open a regular window.';
+  if (!result) throw Error('No response');
+  return 'Could not open Documents. Open Settings from the OpenTabs toolbar menu.';
 }
 
 // The extension options page is the only authority that can release a file.

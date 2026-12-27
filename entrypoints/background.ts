@@ -55,10 +55,17 @@ export default defineBackground(() => {
 
     if (sender.tab?.id === undefined || sender.frameId !== 0 || !sender.url) return;
     const documents = openDocuments.safeParse(message).data;
-    if (documents && /^https?:\/\//.test(sender.url) && !sender.tab.incognito) {
+    if (documents && /^https?:\/\//.test(sender.url)) {
+      if (sender.tab.incognito) {
+        respond({ privateTab: true });
+        return;
+      }
       const url = new URL(browser.runtime.getURL('/options.html'));
-      url.hash = `documents/${sender.tab.id}/${documents.ticket}/${sender.documentId ?? ''}`;
-      void browser.tabs.create({ url: url.href }).then(() => respond({ opened: true }), () => respond({ opened: false }));
+      if (documents.ticket) url.hash = `documents/${sender.tab.id}/${documents.ticket}/${sender.documentId ?? ''}`;
+      const opening = documents.ticket
+        ? browser.tabs.create({ url: url.href }).catch(() => browser.runtime.openOptionsPage())
+        : browser.runtime.openOptionsPage();
+      void opening.then(() => respond({ opened: true }), () => respond({ opened: false }));
       return true;
     }
     if (!/^https?:\/\//.test(sender.url) || !isAssistantRequest(message) || message.type === 'chat') return;

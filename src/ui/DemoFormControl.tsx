@@ -16,9 +16,9 @@ export function DemoFormControl() {
       endDemo(taskId, result?.verified === true);
       setStatus(result?.verified === true
         ? { text: 'Both demo fields filled and verified.', tone: 'text-emerald-300' }
-        : { text: typeof result?.error === 'string' ? result.error : 'The demo did not return a result.', tone: 'text-rose-300' });
+        : { text: typeof result?.error === 'string' ? result.error : 'No response. Refresh the fixture and reopen OpenTabs.', tone: 'text-rose-300' });
     } catch {
-      setStatus({ text: 'Lost contact with OpenTabs. Check the fields before trying again.', tone: 'text-rose-300' });
+      setStatus({ text: 'OpenTabs disconnected. Check the fields, then refresh the fixture.', tone: 'text-rose-300' });
     } finally {
       endDemo(taskId);
       setPending(undefined);

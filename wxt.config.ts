@@ -13,7 +13,15 @@ const icons = {
 export default defineConfig({
   modules: ['@wxt-dev/module-react'],
   vite: ({ browser, command, manifestVersion, mode }) => ({
-    plugins: [tailwindcss()],
+    plugins: [
+      // Tailwind 4.3 reads the old resolved CSS flag even on Vite 8.
+      command === 'serve' && {
+        name: 'opentabs:tailwind-dev-maps',
+        configResolved(config) { config.css.devSourcemap = true; },
+      },
+      tailwindcss(),
+    ],
+    dev: { sourcemap: { css: true } },
     // The standalone fixture server uses Vite's default dependency cache.
     ...(command === 'serve' && { cacheDir: `.wxt/vite-cache/${browser}-mv${manifestVersion}/${mode}` }),
   }),

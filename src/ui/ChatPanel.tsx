@@ -4,6 +4,7 @@ import type { PublicProvider } from '../settings/provider';
 import { requestAssistant } from './assistant-client';
 import { MicrophoneInput } from './MicrophoneInput';
 import { DocumentButton } from './DocumentButton';
+import { ModelBadges } from './ModelBadges';
 import { DemoFormControl } from './DemoFormControl';
 import { SpeechOutput } from './SpeechOutput';
 import { agentMessage, documentKey, newId } from './agent-client';
@@ -145,7 +146,11 @@ export function ChatPanel({ id, headingId, open, demo, close }: {
       </header>
       {demo && <DemoFormControl />}
       {loadingProvider ? <p role="status">Loading settings…</p> : provider
-        ? <p className="break-all text-xs text-slate-300">Provider: {provider.baseUrl} · {provider.model}</p>
+        ? <div className="grid gap-1 text-xs text-slate-300">
+          <p className="break-all">Provider: {provider.baseUrl} · {provider.model}</p>
+          <ModelBadges compact url={provider.baseUrl} model={provider.chatMetadata ?? { id: provider.model }} />
+          <p className="break-all">Speech models · STT: {provider.stt.model || 'Off'} · TTS: {provider.tts.model || 'Off'}</p>
+        </div>
         : <p>Open Settings from the OpenTabs toolbar menu to connect a provider.</p>}
       {messages.length > 0 && <ol role="log" aria-label="Chat messages" className="grid max-h-56 gap-2 overflow-auto">
         {messages.map((message, index) => <li key={index} className="rounded-lg bg-slate-800 p-2">

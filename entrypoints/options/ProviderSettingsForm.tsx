@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { browser } from 'wxt/browser';
 import { ProviderModelField } from './ProviderModelField';
+import type { CatalogModel } from '../../src/providers/model-catalog';
 import {
   getProviderSettings, normalizeBaseUrl, providerDefaults, providerPermission,
   saveProviderSettings, speechProvider, type ProviderEndpoint, type SpeechSettings,
@@ -37,12 +38,18 @@ function cleanSpeech({ model, separateEndpoint }: SpeechSettings): SpeechSetting
 
 export function ProviderSettingsForm() {
   const [values, setValues] = useState(providerDefaults);
+  const [catalog, setCatalog] = useState<{ endpoint: ProviderEndpoint; models: CatalogModel[] }>();
+  const chatMetadata = catalog?.endpoint.baseUrl === values.baseUrl && catalog.endpoint.apiKey === values.apiKey
+    ? catalog.models.find(item => item.id === values.model.trim()) : undefined;
   const [disabled, setDisabled] = useState(true);
   const [status, setStatus] = useState('');
 
   useEffect(() => {
     void getProviderSettings().then((saved) => {
-      if (saved) setValues(saved);
+      if (saved) {
+        setValues(saved);
+        if (saved.chatMetadata) setCatalog({ endpoint: saved, models: [saved.chatMetadata] });
+      }
       setDisabled(false);
     }).catch(() => setStatus('Could not load provider settings. Reload and try again.'));
   }, []);
@@ -53,6 +60,7 @@ export function ProviderSettingsForm() {
     try {
       const settings = {
         ...cleanEndpoint(values), model: values.model.trim(),
+        ...(chatMetadata && { chatMetadata }),
         stt: cleanSpeech(values.stt), tts: cleanSpeech(values.tts),
       };
       if (!settings.model) {
@@ -87,7 +95,8 @@ export function ProviderSettingsForm() {
           <fieldset className="grid gap-2 rounded-md border border-slate-300 p-3">
             <legend className="px-1 font-semibold">Chat provider</legend>
             <EndpointFields value={values} onChange={(endpoint) => setValues({ ...values, ...endpoint })} />
-            <ProviderModelField endpoint={values} model={values.model} label="Chat model ID" required capability="imageInput"
+            <ProviderModelField endpoint={values} model={values.model} label="Chat model ID" required
+              metadata={chatMetadata} onCatalog={setCatalog}
               onChange={(model) => setValues((previous) => ({ ...previous, model }))} />
           </fieldset>
           {(['stt', 'tts'] as const).map((kind) => {
@@ -106,7 +115,7 @@ export function ProviderSettingsForm() {
               </label>
               {speech.separateEndpoint && <EndpointFields value={speech.separateEndpoint}
                 onChange={(separateEndpoint) => update({ ...speech, separateEndpoint })} />}
-              <ProviderModelField endpoint={speechProvider(values, kind)} model={speech.model} capability={kind}
+              <ProviderModelField endpoint={speechProvider(values, kind)} model={speech.model}
                 label={kind === 'stt' ? 'Transcription model ID (optional)' : 'Speech model ID (optional)'}
                 onChange={(model) => update({ ...speech, model })} />
             </fieldset>;

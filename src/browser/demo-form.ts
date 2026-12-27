@@ -1,4 +1,5 @@
 import { demoFields, hasDemoSnapshot, hasDemoTask, inspectDemoForm, isDemoFixture, isDemoMessage } from '../protocol/demo-form';
+import { newId } from '../ui/agent-client';
 
 // Invalidate locally before the Stop message makes a round trip to the worker.
 let activeTask: string | undefined;
@@ -6,7 +7,7 @@ let discard = () => {};
 
 export function beginDemo() {
   discard();
-  activeTask = crypto.randomUUID();
+  activeTask = newId();
   return activeTask;
 }
 
@@ -50,7 +51,7 @@ export function createDemoFormHandler(move: (input: HTMLInputElement) => Promise
       discard();
       const fields = findFields();
       if (fields.some((field) => !field)) return { error: 'Could not find both editable demo fields.' };
-      inspection = { snapshot: crypto.randomUUID(), url: location.href, fields, index: 0 };
+      inspection = { snapshot: newId(), url: location.href, fields, index: 0 };
       return { snapshot: inspection.snapshot };
     }
 
