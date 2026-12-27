@@ -1,4 +1,5 @@
 import { browser } from 'wxt/browser';
+import { tabPage } from './tab-list';
 import type { Action } from '../agent/tools';
 import type { Progress } from '../protocol/agent';
 import type { PageAction } from '../protocol/page-tools';
@@ -17,28 +18,32 @@ export function browserExecutor(scope: Scope, signal: AbortSignal) {
     return result;
   }
 
-  async function tabs() {
-    if (!await browser.permissions.contains({ permissions: ['tabs'] })) return [];
+  async function tabs(action: Extract<Action, { tool: 'tabs' }>) {
+    if (!await browser.permissions.contains({ permissions: ['tabs'] })) return { error: 'Tab access required.' };
     const open = await browser.tabs.query({ windowId: scope.windowId });
-    return open.flatMap((tab) => tab.id && !tab.incognito && tab.url && /^https?:\/\//.test(tab.url)
-      ? [{ tabId: tab.id, origin: new URL(tab.url).origin, title: tab.title?.slice(0, 100), active: tab.active }]
-      : []).slice(0, 24);
+    return tabPage(open, action);
   }
 
   async function prompt(action: Action): Promise<Progress['prompt']> {
     if (action.tool === 'ask') return { kind: 'question', text: action.question, choices: action.choices };
     let text: string;
     let destination: string | undefined;
-    if (action.tool === 'click' || action.tool === 'type') {
+    if (action.tool === 'click' || action.tool === 'type' || action.tool === 'select') {
       const target = await page({ tool: 'describe', id: action.id });
       if (!('label' in target) || typeof target.label !== 'string' || !target.label.trim()) throw new Error('Stale target');
       text = `${origin}\n${action.tool === 'click' ? 'Click' : 'Replace text in'}: ${target.label.slice(0, 200)}`;
       if (action.tool === 'type') text += `\nText: ${JSON.stringify(action.text)}`;
+      if (action.tool === 'select') {
+        const option = 'options' in target && Array.isArray(target.options) &&
+          target.options.find(item => item.index === action.index);
+        if (!option || typeof option.label !== 'string') throw Error('Option unavailable');
+        text = `${origin}\nSelect in ${target.label}: ${JSON.stringify(option.label)} (${action.index})`;
+      }
     } else if (action.tool === 'navigate') {
       destination = new URL(action.url).href;
       text = `Open in ${action.newTab ? 'a new tab' : 'this tab'} and pause?\n${destination}`;
     } else if (action.tool === 'switch_tab') {
-      if (!(await tabs()).some(tab => tab.tabId === action.tabId)) throw new Error('Tab unavailable');
+      if (!await browser.permissions.contains({ permissions: ['tabs'] })) throw new Error('Tab unavailable');
       const target = await browser.tabs.get(action.tabId);
       if (!target.url || target.windowId !== scope.windowId || target.incognito || target.active ||
           target.status !== 'complete' || !/^https?:\/\//.test(target.url)) throw new Error('Tab changed');
@@ -61,7 +66,7 @@ export function browserExecutor(scope: Scope, signal: AbortSignal) {
     switch (action.tool) {
       case 'ask': return { answer };
       case 'todos': return { updated: true };
-      case 'tabs': return tabs();
+      case 'tabs': return tabs(action);
       case 'wait':
         await new Promise<void>((resolve, reject) => {
           const timer = setTimeout(resolve, action.ms);
@@ -85,8 +90,16 @@ export function browserExecutor(scope: Scope, signal: AbortSignal) {
   }
 
   async function observe() {
-    const [currentPage, openTabs] = await Promise.all([page({ tool: 'read' }), tabs()]);
-    return { origin, currentPage, openTabs };
+    let currentPage = await page({ tool: 'read' });
+    if ('limited' in currentPage) {
+      await new Promise(resolve => setTimeout(resolve, 450));
+      currentPage = await page({ tool: 'read' });
+    }
+    return { origin, currentPage };
   }
-  return { observe, execute, prompt, tabs };
+  async function recentTabs() {
+    const result = await tabs({ tool: 'tabs' });
+    return 'tabs' in result ? result.tabs.slice(0, 10) : undefined;
+  }
+  return { observe, execute, prompt, recentTabs };
 }

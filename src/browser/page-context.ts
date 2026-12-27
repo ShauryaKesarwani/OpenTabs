@@ -1,7 +1,11 @@
+import { getRole, isDisabled } from 'dom-accessibility-api';
+import type { PageAction } from '../protocol/page-tools.ts';
+import { articleText } from './page-text.ts';
+
 const excluded = [
   'opentabs-assistant', 'script', 'style', 'noscript', 'template', 'iframe', 'object',
-  'select', 'option', 'datalist', 'output', '[contenteditable]', '[hidden]', '[inert]',
-  '[aria-hidden="true" i]', '[data-private]', '[data-sensitive]', '[role="textbox"]',
+  'option', 'datalist', 'output', '[contenteditable]', '[hidden]', '[inert]',
+  '[aria-hidden="true" i]', '[data-private]', '[data-sensitive]', '[role="textbox"]:not(input,textarea)',
 ].join(',');
 
 const sensitive = /password|passcode|passkey|passwd|pwd|secret|token|credential|api.?key|otp|one.?time|verification|security.?code|captcha|credit|debit|card|payment|bank|iban|cvv|cvc|cc-|ssn|social.?security|authenticat|log.?in|sign.?in|user.?name|recovery|private|pin\b/i;
@@ -11,10 +15,10 @@ function compact(text: string) {
   return text.replace(/\s+/g, ' ').trim();
 }
 
-function visible(element: Element) {
+function visible(element: Element, anywhere = false) {
   const rect = element.getBoundingClientRect();
-  return rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.right > 0 &&
-    rect.top < innerHeight && rect.left < innerWidth &&
+  return rect.width > 0 && rect.height > 0 && (anywhere || (rect.bottom > 0 && rect.right > 0 &&
+    rect.top < innerHeight && rect.left < innerWidth)) &&
     element.checkVisibility({ opacityProperty: true, visibilityProperty: true });
 }
 
@@ -24,16 +28,28 @@ function nameOf(element: HTMLElement | undefined) {
   return compact(element.innerText);
 }
 
+// Expose labels for unsupported widgets only on a focused interactive read.
+// They have no handles and cannot be passed to the executor.
+function describeWidget(node: Element) {
+  if (!(node instanceof HTMLElement) || !node.matches('button,[role="button"],[role="combobox"],[role="tab"],[role="option"],[role="switch"]') ||
+      node.matches('input,select,textarea') || !visible(node)) return;
+  const label = compact(node.ariaLabel || nameOf(node));
+  const role = getRole(node);
+  if (label && role && label.length <= 100 && !sensitive.test(label)) return { role, label };
+}
+
 export function inspectTarget(element: Element) {
   if (!(element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement ||
-        element instanceof HTMLButtonElement)) return;
+        element instanceof HTMLButtonElement || element instanceof HTMLSelectElement)) return;
   if (element.closest(`${excluded},:disabled,[readonly],[aria-disabled="true" i],a`) ||
       !visible(element) || getComputedStyle(element).pointerEvents === 'none') return;
 
   const button = element instanceof HTMLButtonElement;
   const label = button ? nameOf(element) :
-    compact(element.getAttribute('aria-label') || nameOf(element.labels?.[0]) || element.placeholder);
-  const metadata = Array.from(element.attributes, attr => attr.name === 'value' ? '' : attr.value).join(' ');
+    compact(element.getAttribute('aria-label') || nameOf(element.labels?.[0]) || element.getAttribute('placeholder') ||
+      (getRole(element) === 'searchbox' ? 'Search' : ''));
+  const metadata = ['id','name','type','autocomplete','placeholder','aria-label','title','data-testid']
+    .map(key => element.getAttribute(key)).join(' ');
   if (!label || label.length > 100 || sensitive.test(`${label} ${metadata}`)) return;
 
   if (button) {
@@ -45,10 +61,18 @@ export function inspectTarget(element: Element) {
     return { role: 'button' as const, label, element };
   }
 
-  if (!['text', 'search', 'textarea', 'email'].includes(element.type) ||
+  if (element instanceof HTMLSelectElement) {
+    if (element.multiple || element.matches('[onchange],[oninput]') || element.form?.querySelector('input[type=password i]')) return;
+    const options = Array.from(element.options).slice(0, 100).flatMap((option, index) =>
+      isDisabled(option) || option.matches(':disabled') || option.closest('[hidden]') || !option.label ||
+        sensitive.test(option.label) ? [] : [{ index, label: compact(option.label).slice(0, 80) }]).slice(0, 20);
+    if (!options.length) return;
+    return { role: 'select' as const, label, element, options, original: element.selectedIndex };
+  }
+  if (!['text', 'search', 'textarea', 'email', 'date'].includes(element.type) ||
       element.matches('[aria-labelledby],[inputmode=numeric],[oninput],[onchange]') ||
       sensitive.test(nameOf(element.labels?.[0])) ||
-      !['', 'off', 'on'].includes(element.autocomplete) ||
+      !['', 'off', 'on', 'name', 'email', 'given-name', 'family-name'].includes(element.autocomplete) ||
       element.form?.querySelector('input[type=password i],input[autocomplete=one-time-code i]')) return;
   return { role: 'textbox' as const, label, element, original: element.value };
 }
@@ -56,27 +80,71 @@ export function inspectTarget(element: Element) {
 export type Target = NonNullable<ReturnType<typeof inspectTarget>>;
 
 // Walk text nodes rather than serializing HTML or reading form values into context.
-export function readContext(handles: Map<string, Target>) {
+let revision = 0;
+export function readContext(handles: Map<string, Target>, { mode = 'viewport', offset = 0 }:
+  Extract<PageAction, { tool: 'read' }> = { tool: 'read' }) {
+  const prefix = (++revision).toString(36);
+  const controls = ['viewport','interactive','forms'].includes(mode);
+  const prose = mode !== 'interactive' && mode !== 'forms';
+  const anywhere = mode === 'article' || mode === 'full';
+  const blocks: string[] = [];
+  let size = 0;
+  let optionBudget = 40;
   const elements: { id: string; role: Target['role']; label: string }[] = [];
-  let text = '';
-  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
-  for (let i = 0; i < 5000; i++) {
+  const uploads: string[] = [];
+  const readOnly: { role: string; label: string }[] = [];
+  const links: { label: string; url: string }[] = [];
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+    acceptNode: node => node instanceof Element && node.matches(excluded)
+      ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
+  });
+  for (let i = 0; i < 15000; i++) {
     const node = walker.nextNode();
     if (!node) break;
-    if (node instanceof Element && handles.size < 40) {
+    if (controls && node instanceof HTMLInputElement && node.type === 'file') {
+      const label = compact(nameOf(node.labels?.[0]) || node.ariaLabel || 'File upload');
+      if (uploads.length < 10 && visible(node) && !node.disabled && !sensitive.test(label)) uploads.push(label.slice(0,120));
+    } else if (controls && mode !== 'forms' && node instanceof HTMLAnchorElement && links.length < 12 && visible(node)) {
+      const label = nameOf(node).slice(0,120);
+      if (label && !sensitive.test(label) && /^https?:$/.test(node.protocol) && !node.username && !node.password &&
+          !node.search && !node.hash && node.href.length <= 250 && !sensitive.test(node.pathname) &&
+          /^\/[a-zA-Z/-]*$/.test(node.pathname)) {
+        links.push({ label, url: node.href });
+      }
+    } else if (controls && node instanceof Element && handles.size < 40) {
       const target = inspectTarget(node);
-      if (!target) continue;
-      const id = Array.from(crypto.getRandomValues(new Uint32Array(4)), n =>
-        n.toString(16).padStart(8, '0')).join('');
+      if (!target) {
+        if (mode === 'interactive' && readOnly.length < 20) {
+          const widget = describeWidget(node);
+          if (widget) readOnly.push(widget);
+        }
+        continue;
+      }
+      if (mode === 'forms' && target.role === 'button') continue;
+      if (target.role === 'select') {
+        if (!optionBudget) continue;
+        target.options = target.options.slice(0, optionBudget);
+        optionBudget -= target.options.length;
+      }
+      const id = `${prefix}.${handles.size + 1}`;
       handles.set(id, target);
-      elements.push({ id, role: target.role, label: target.label });
-    } else if (node instanceof Text && text.length < 3000 && node.parentElement &&
-               !node.parentElement.closest(`${excluded},input,textarea,button,label`)) {
-      const part = compact(node.data.slice(0, 3000));
-      if (part && !sensitive.test(part) && visible(node.parentElement)) {
-        text = `${text} ${part}`.trim().slice(0, 3000);
+      elements.push({ id, role: target.role, label: target.label,
+        ...(target.role === 'select' && { options: target.options }),
+        ...(target.element.type === 'date' && { format: 'YYYY-MM-DD' }) });
+    } else if (prose && node instanceof Text && size < (anywhere ? 200_000 : offset + 3001) && node.parentElement &&
+               !node.parentElement.closest('input,textarea,button,label,select,svg')) {
+      if (mode === 'article' && node.parentElement.closest('nav,aside,footer,[role=navigation]')) continue;
+      const part = compact(node.data.slice(0, 200_000 - size));
+      if (part && !sensitive.test(part) && visible(node.parentElement, anywhere)) {
+        blocks.push(part);
+        size += part.length + 1;
       }
     }
   }
-  return { text, elements };
+  const source = mode === 'article' ? articleText(blocks) : blocks.join(' ');
+  const text = source.slice(offset, offset + 3000);
+  return { text, elements, ...(source.length > offset + 3000 && { nextOffset: offset + 3000 }),
+    ...(uploads.length && { uploads }), ...(links.length && { links }), ...(readOnly.length && { readOnly }),
+    ...(!text && !elements.length && !uploads.length && !links.length && !readOnly.length &&
+      { limited: 'No readable content in this filtered viewport. Retry after loading or scroll. Frames and custom widgets may be inaccessible.' }) };
 }

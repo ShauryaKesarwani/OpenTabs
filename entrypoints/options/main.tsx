@@ -4,18 +4,28 @@ import { getAssistantVisibility, setAssistantVisibility } from '../../src/settin
 import { ProviderSettingsForm } from './ProviderSettingsForm';
 import { MemorySettings } from './MemorySettings';
 import { DocumentSettings } from './DocumentSettings';
+import { Grant } from './Grant';
 import './style.css';
 
 function Settings() {
+  const [active, setActive] = useState(location.hash.startsWith('#documents') ? 'documents' : 'providers');
   const [visible, setVisible] = useState<boolean | null>(null);
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState('Loading settings…');
 
   useEffect(() => {
+    if (location.hash.startsWith('#documents')) document.getElementById('documents')?.scrollIntoView({ behavior: 'instant' });
+    const sections = ['providers', 'stt', 'documents', 'memories', 'general'];
+    const update = () => {
+      const current = sections.filter(id => (document.getElementById(id)?.getBoundingClientRect().top ?? Infinity) <= 130);
+      setActive(window.scrollY + innerHeight >= document.documentElement.scrollHeight - 1 ? 'general' : current.at(-1) ?? 'providers');
+    };
+    window.addEventListener('scroll', update, { passive: true });
     void getAssistantVisibility().then((value) => {
       setVisible(value);
       setStatus('');
     }).catch(() => setStatus('Could not load settings. Reload this tab to try again.'));
+    return () => window.removeEventListener('scroll', update);
   }, []);
 
   async function save(nextValue: boolean) {
@@ -33,18 +43,31 @@ function Settings() {
   }
 
   return (
-    <main>
-      <h1>OpenTabs Settings</h1>
-      <DocumentSettings />
-      <label className="visibility-setting">
-        <input type="checkbox" checked={visible === true} disabled={visible === null || saving}
-          onChange={(event) => void save(event.currentTarget.checked)} />
-        Show the floating character on the test page
-      </label>
-      <p role="status">{status}</p>
-      <ProviderSettingsForm />
-      <MemorySettings />
-    </main>
+    <div className="settings-layout">
+      <aside>
+        <div className="brand"><img src="/icons/blob-48.png" width="36" height="36" alt="" />OpenTabs</div>
+        <nav aria-label="Settings">
+          {Object.entries({ providers: 'Providers', stt: 'Voice', documents: 'Documents', memories: 'Memories', general: 'General' })
+            .map(([id, label]) => <a key={id} href={`#${id}`} aria-current={active === id ? 'location' : undefined}
+              onClick={() => setActive(id)}>{label}</a>)}
+        </nav>
+      </aside>
+      <main>
+        <h1>Settings</h1>
+        <div id="providers"><ProviderSettingsForm /></div>
+        <div id="documents"><DocumentSettings /></div>
+        <div id="memories"><MemorySettings /></div>
+        <section id="general">
+          <h2>General</h2>
+          <label className="visibility-setting">
+            <input type="checkbox" checked={visible === true} disabled={visible === null || saving}
+              onChange={(event) => void save(event.currentTarget.checked)} />
+            Show the floating character on the test page
+          </label>
+          <p role="status">{status}</p>
+        </section>
+      </main>
+    </div>
   );
 }
 
@@ -52,4 +75,5 @@ const root = document.getElementById('root');
 if (!root) {
   throw new Error('OpenTabs settings root is missing.');
 }
-createRoot(root).render(<Settings />);
+createRoot(root).render(/^#grant-(page|tabs)$/.test(location.hash)
+  ? <Grant tabs={location.hash === '#grant-tabs'} /> : <Settings />);

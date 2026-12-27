@@ -44,8 +44,19 @@ async function exercise(createPageTools) {
   history.pushState({}, '', '#other');
   const navigated = await click(beforeNavigation);
   const clicked = await click((await read()).elements[1].id);
+  document.body.insertAdjacentHTML('afterbegin', `<select aria-label="Region"><option>East</option><option>West</option></select>
+    <p style="position:absolute;top:130vh">Below viewport</p><style>/* never share */</style>`);
+  const forms = await run({ tool: 'read', mode: 'forms' });
+  const region = forms.elements[0];
+  const selected = await run({ tool: 'select', id: region.id, index: 1 });
+  const interactive = await run({ tool: 'read', mode: 'interactive' });
+  const full = await run({ tool: 'read', mode: 'full' });
+  const article = await run({ tool: 'read', mode: 'article' });
+  const modes = [forms.text, forms.elements.map(item => item.role), selected.verified,
+    document.querySelector('select').value, interactive.text, full.text, full.elements.length,
+    article.text?.includes('Below viewport')];
   const scroll = await run({ tool: 'scroll', direction: 'down' });
-  return { snapshot, description, preserved, typed, edits, clicks, clicked, scroll,
+  return { snapshot, description, preserved, typed, edits, clicks, clicked, scroll, modes,
     rejected: [changed, replay, renamed, navigated].every(result => !!result.error),
     rotated: fresh !== field.id && fresh !== toggle.id };
 }
@@ -65,6 +76,8 @@ test('filtered snapshot, approvals, stale handles, verified edits and clicks', {
     <h1>Public</h1><label>Query<input value="secret value"></label>
     <button type="button">Show more</button><button type="button">Buy now</button>
     <form><button>Search</button></form>
+    <label for="resume">Résumé (local test only)</label><input type="file" id="resume">
+    <div hidden><input type="file" aria-label="Hidden attachment"></div>
     <input type="password" aria-label="Hidden"><input name="api_key" aria-label="Code">
     <textarea readonly>draft</textarea><div contenteditable>draft</div>
     <div hidden>hidden</div><div data-private>personal</div><opentabs-assistant>chat</opentabs-assistant>
@@ -78,11 +91,12 @@ test('filtered snapshot, approvals, stale handles, verified edits and clicks', {
   const result = JSON.parse(html.match(/<body[^>]*>([\s\S]*)<\/body>/)[1]);
   const [{ id: first }, { id: second }] = result.snapshot.elements;
   assert.deepEqual(result, {
-    snapshot: { text: 'Public', elements: [
+    snapshot: { text: 'Public', uploads: ['Résumé (local test only)'], elements: [
       { id: first, role: 'textbox', label: 'Query' }, { id: second, role: 'button', label: 'Show more' },
     ] },
     description: { label: 'Query' }, preserved: 'user edit', typed: { verified: true },
     edits: 1, clicks: 1, clicked: { dispatched: true }, scroll: { scrolled: true },
+    modes: ['', ['select','textbox'], true, 'West', '', 'Below viewport Public', 0, true],
     rejected: true, rotated: true,
   });
 });

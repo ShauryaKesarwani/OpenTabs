@@ -1,4 +1,5 @@
 import { z } from './schema.ts';
+import type { ContextUsage } from '../providers/usage';
 
 const task = { taskId: z.uuid(), documentKey: z.uuid() };
 const provider = { baseUrl: z.string().max(2048), model: z.string().max(200) };
@@ -18,10 +19,11 @@ export const agentRequest = z.discriminatedUnion('type', [
 export type AgentRequest = z.infer<typeof agentRequest>;
 export type AgentStart = Extract<AgentRequest, { type: 'agent-start' }>;
 export type Progress = {
+  usage?: ContextUsage;
   turn: string;
   status: string;
   todos: string[];
   prompt?: { kind: 'approval' | 'question'; text: string; choices: string[]; destination?: string };
 };
 export type Offer = { taskId: string; goal: string; expires: number };
-export type AgentReply = Progress | { text: string } | { error: string } | { offer: Offer | null };
+export type AgentReply = Progress | { text: string; usage?: ContextUsage } | { error: string } | { offer: Offer | null };

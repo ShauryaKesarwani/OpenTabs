@@ -50,7 +50,7 @@ export function Permissions() {
           {site.enabled ? 'Disable' : 'Enable'} shortcut on {site.site}
         </button>
       ) : <p>Site shortcuts require a regular web page.</p>}
-      <p>Use other tabs’ titles and origins when you include browser context in a task.</p>
+      <p>Browser tasks can include up to 10 recent loaded tab titles and sites. Search other tabs on demand.</p>
       {needsConsent && <button disabled={busy} onClick={() => void change(async () => {
         const allowed = await requestContextPermission();
         setNeedsConsent(!allowed);

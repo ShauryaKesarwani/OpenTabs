@@ -1,9 +1,30 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { listProviderModels, modelSupport } from '../src/providers/model-catalog.ts';
+import { contextUsage } from '../src/providers/usage.ts';
+
+test('context meter distinguishes reported tokens from estimates and reads model limits', async t => {
+  const models = await catalog(t, [{ id: 'a', context_length: 1000000 }, { id: 'b', context_window: -1 }]);
+  assert.deepEqual(models, [{ id: 'a', contextLength: 1000000 }, { id: 'b' }]);
+  assert.deepEqual(contextUsage({ total_tokens: 421 }, 'data', 'reply'), { used: 421, estimated: false });
+  assert.equal(contextUsage({}, 'data', 'reply').estimated, true);
+});
 
 const openAI = 'https://api.openai.com/v1/';
 const local = 'http://localhost:4173/v1';
+
+test('Groq speech defaults require the official endpoint and defer to explicit metadata', () => {
+  const url = 'https://api.groq.com/openai/v1/';
+  for (const id of ['whisper-large-v3', 'whisper-large-v3-turbo']) {
+    assert.equal(modelSupport(url, { id }, 'stt').supported, true);
+    assert.equal(modelSupport(local, { id }, 'stt'), undefined);
+    assert.equal(modelSupport(url, { id, stt: false }, 'stt').supported, false);
+  }
+  for (const id of ['canopylabs/orpheus-v1-english', 'canopylabs/orpheus-arabic-saudi']) {
+    assert.equal(modelSupport(url, { id }, 'tts').supported, true);
+    assert.equal(modelSupport(url, { id }, 'stt').supported, false);
+  }
+});
 
 async function catalog(t, data) {
   t.mock.method(globalThis, 'fetch', async () => Response.json({ data }));

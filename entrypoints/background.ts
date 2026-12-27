@@ -3,19 +3,20 @@ import { defineBackground } from 'wxt/utils/define-background';
 import { handleProviderRequest } from '../src/providers/openai-compatible';
 import { installDemoTasks } from '../src/browser/demo-task';
 import { installAgent } from '../src/agent/controller';
+import { installChats } from '../src/agent/chats';
 import { openDocuments } from '../src/protocol/attachment';
 import { isAssistantRequest, openAssistantMessage } from '../src/protocol/assistant';
 import { isBackgroundCheckRequest, type BackgroundCheckReply } from '../src/protocol/background-check';
 
 const settingsMenuId = 'opentabs-settings';
 
-async function openAssistant(): Promise<{ opened: boolean }> {
+async function openAssistant(view?: 'new' | 'history'): Promise<{ opened: boolean }> {
   const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
   if (tab?.id === undefined) return { opened: false };
 
   const tabId = tab.id;
   async function openInTab() {
-    return await browser.tabs.sendMessage(tabId, openAssistantMessage, { frameId: 0 }) === true;
+    return await browser.tabs.sendMessage(tabId, { ...openAssistantMessage, view }, { frameId: 0 }) === true;
   }
 
   try {
@@ -31,6 +32,7 @@ async function openAssistant(): Promise<{ opened: boolean }> {
 export default defineBackground(() => {
   installDemoTasks();
   installAgent();
+  installChats();
   browser.runtime.onInstalled.addListener(() => {
     browser.contextMenus.create({ id: settingsMenuId, title: 'OpenTabs Settings', contexts: ['action'] });
   });
@@ -49,7 +51,8 @@ export default defineBackground(() => {
 
     if (sender.url === browser.runtime.getURL('/popup.html') && message && typeof message === 'object' &&
         'type' in message && message.type === 'launch-assistant') {
-      void openAssistant().then(respond, () => respond({ opened: false }));
+      const view = 'view' in message && (message.view === 'new' || message.view === 'history') ? message.view : undefined;
+      void openAssistant(view).then(respond, () => respond({ opened: false }));
       return true;
     }
 

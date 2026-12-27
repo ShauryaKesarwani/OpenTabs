@@ -21,7 +21,7 @@ export function createPageTools() {
       if (action.tool === 'read') {
         invalidate();
         url = location.href;
-        const snapshot = readContext(handles);
+        const snapshot = readContext(handles, action);
         observer.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
         window.addEventListener('pagehide', invalidate);
         window.addEventListener('popstate', invalidate);
@@ -44,9 +44,21 @@ export function createPageTools() {
         invalidate();
         return { error: 'Target unavailable or changed. Read the page again.' };
       }
-      if (action.tool === 'describe') return { label: current.label };
+      if (action.tool === 'describe') return { label: current.label, options: current.options };
 
       invalidate();
+      if (action.tool === 'select' && current.role === 'select' && previous.role === 'select') {
+        const option = previous.options.find(item => item.index === action.index);
+        if (!option || !current.options.some(item => item.index === action.index && item.label === option.label)) {
+          return { error: 'Option changed. Read the page again.' };
+        }
+        const field = current.element;
+        field.selectedIndex = action.index;
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+        field.dispatchEvent(new Event('change', { bubbles: true }));
+        return field.isConnected && field.selectedIndex === action.index && location.href === url
+          ? { verified: true } : { error: 'Could not verify selection.' };
+      }
       if (action.tool === 'click' && current.role === 'button') {
         current.element.click();
         return { dispatched: true };
@@ -57,8 +69,15 @@ export function createPageTools() {
             (field instanceof HTMLInputElement && /[\r\n]/.test(action.text))) {
           return { error: 'Text does not fit this field.' };
         }
+        if (field.type === 'date') {
+          const probe = document.createElement('input');
+          probe.type = 'date';
+          probe.value = action.text;
+          if (!probe.value) return { error: 'Use a valid YYYY-MM-DD date.' };
+        }
         field.value = action.text;
         field.dispatchEvent(new Event('input', { bubbles: true }));
+        if (field.type === 'date') field.dispatchEvent(new Event('change', { bubbles: true }));
         return field.isConnected && location.href === url && field.value === action.text
           ? { verified: true } : { error: 'Could not verify the edit. Read the page again.' };
       }

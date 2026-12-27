@@ -32,7 +32,7 @@ export function SpeechOutput({ provider, text }: { provider: PublicProvider['tts
         return;
       }
       const bytes = Uint8Array.from(atob(reply.speechAudio), (character) => character.charCodeAt(0));
-      setAudio(new Blob([bytes], { type: 'audio/mpeg' }));
+      setAudio(new Blob([bytes], { type: reply.mimeType }));
     } catch {
       setError('Could not read the generated audio.');
     } finally {

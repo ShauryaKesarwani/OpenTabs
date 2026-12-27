@@ -5,13 +5,19 @@ import { requestAssistant } from './assistant-client';
 import { MicrophoneInput } from './MicrophoneInput';
 import { DocumentButton } from './DocumentButton';
 import { ModelBadges } from './ModelBadges';
+import { ContextMeter } from './ContextMeter';
+import type { ContextUsage } from '../providers/usage';
+import { ChatHistory, historyRequest } from './ChatHistory';
+import type { Chat } from '../agent/chats';
 import { DemoFormControl } from './DemoFormControl';
 import { SpeechOutput } from './SpeechOutput';
 import { agentMessage, documentKey, newId } from './agent-client';
 import { TaskProgress } from './TaskProgress';
 import type { AgentRequest, Offer, Progress } from '../protocol/agent';
 
-export function ChatPanel({ id, headingId, open, demo, close }: {
+export function ChatPanel({ id, headingId, open, demo, close, view, openVersion }: {
+  view?: 'new' | 'history';
+  openVersion: number;
   id: string;
   headingId: string;
   open: boolean;
@@ -22,9 +28,23 @@ export function ChatPanel({ id, headingId, open, demo, close }: {
   const context = useRef('');
   const [loadingProvider, setLoadingProvider] = useState(true);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [usage, setUsage] = useState<ContextUsage>();
+  const chatId = useRef('');
+  function reset(chat?: Chat) {
+    setUsage(undefined);
+    chatId.current = chat?.id ?? newId();
+    setMessages(chat?.messages ?? []);
+    setBrowserMode(false);
+    setPermission(false);
+    setError('');
+    setNotice('');
+    setDraft('');
+    setOffer(null);
+  }
   const [draft, setDraft] = useState('');
   const [pending, setPending] = useState(false);
   const [browserMode, setBrowserMode] = useState(false);
+  const [permission, setPermission] = useState(false);
   const [progress, setProgress] = useState<Progress>();
   const [offer, setOffer] = useState<Offer | null>(null);
   const active = useRef<{ taskId: string; history: ChatMessage[] } | undefined>(undefined);
@@ -33,6 +53,12 @@ export function ChatPanel({ id, headingId, open, demo, close }: {
   const [notice, setNotice] = useState('');
   const latestReply = messages.at(-1);
   const lastRequest = messages.at(-2);
+  const [showHistory, setShowHistory] = useState(false);
+  useEffect(() => {
+    if (active.current) return;
+    if (view === 'new') reset();
+    setShowHistory(view === 'history');
+  }, [openVersion, view]);
 
   useEffect(() => {
     if (!open) return;
@@ -44,8 +70,11 @@ export function ChatPanel({ id, headingId, open, demo, close }: {
       const destination = next ? JSON.stringify([next.baseUrl, next.model]) : '';
       if (context.current !== destination) {
         stop();
+        setPermission(false);
         setBrowserMode(false);
         context.current = destination;
+        setUsage(undefined);
+        chatId.current = newId();
         setMessages([]);
         setDraft('');
       }
@@ -96,6 +125,7 @@ export function ChatPanel({ id, headingId, open, demo, close }: {
     if (!task) return;
     let reply = await agentMessage(request);
     while (active.current === task && 'turn' in reply) {
+      if (reply.usage) setUsage(reply.usage);
       setProgress(reply);
       if (reply.prompt) return;
       reply = await agentMessage({ type: 'agent-next', documentKey, taskId: task.taskId, turn: reply.turn });
@@ -104,7 +134,15 @@ export function ChatPanel({ id, headingId, open, demo, close }: {
     active.current = undefined;
     setProgress(undefined);
     if ('text' in reply) {
-      setMessages([...task.history, { role: 'assistant', content: reply.text }]);
+      if (reply.usage) setUsage(reply.usage);
+      const messages: ChatMessage[] = [...task.history, { role: 'assistant', content: reply.text }];
+      setMessages(messages);
+      if (provider) void historyRequest(provider, { id: chatId.current, messages, updated: Date.now() })
+        .then(reply => {
+          if (reply?.error) setNotice(reply.error);
+          else if (reply?.learned) setNotice('New local preferences to review in Settings → Memories.');
+        })
+        .catch(() => setNotice('Could not save chat history.'));
       setDraft('');
     } else {
       setError('error' in reply ? reply.error : 'Chat failed.');
@@ -112,7 +150,7 @@ export function ChatPanel({ id, headingId, open, demo, close }: {
     setPending(false);
   }
 
-  async function send() {
+  async function send(choice?: boolean) {
     const content = draft.trim();
     if (!content || pending || active.current) return;
     setError('');
@@ -129,11 +167,17 @@ export function ChatPanel({ id, headingId, open, demo, close }: {
       return;
     }
     if (!provider) return;
+    if (choice === undefined && !browserMode &&
+        /\b(page|website|tabs?|browser|search|find|click|navigate|scroll|upload|attach|fill|open|inspect|read this)\b/i.test(content)) {
+      setPermission(true);
+      return;
+    }
+    setPermission(false);
     const history: ChatMessage[] = [...messages.slice(-(maxMessages - 2)), { role: 'user', content }];
     const taskId = newId();
     active.current = { taskId, history };
     setPending(true);
-    await run({ type: 'agent-start', documentKey, taskId, browserMode,
+    await run({ type: 'agent-start', documentKey, taskId, browserMode: choice ?? browserMode,
       baseUrl: provider.baseUrl, model: provider.model, messages: history });
   }
 
@@ -145,10 +189,13 @@ export function ChatPanel({ id, headingId, open, demo, close }: {
         <button type="button" className="chat-button" onClick={close}>Close</button>
       </header>
       {demo && <DemoFormControl />}
+      {provider && open && !pending && !loadingProvider && <ChatHistory key={openVersion} provider={provider}
+        reset={reset} showHistory={showHistory} consumed={() => setShowHistory(false)} />}
       {loadingProvider ? <p role="status">Loading settings…</p> : provider
         ? <div className="grid gap-1 text-xs text-slate-300">
           <p className="break-all">Provider: {provider.baseUrl} · {provider.model}</p>
           <ModelBadges compact url={provider.baseUrl} model={provider.chatMetadata ?? { id: provider.model }} />
+          <ContextMeter provider={provider} usage={usage} />
           <p className="break-all">Speech models · STT: {provider.stt.model || 'Off'} · TTS: {provider.tts.model || 'Off'}</p>
         </div>
         : <p>Open Settings from the OpenTabs toolbar menu to connect a provider.</p>}
@@ -169,11 +216,12 @@ export function ChatPanel({ id, headingId, open, demo, close }: {
       {offer && provider && !pending && <div className="grid gap-2 rounded-lg bg-slate-800 p-3">
         <strong>Continue on this page?</strong>
         <p className="max-h-24 overflow-auto wrap-anywhere">{offer.goal}</p>
-        <p className="text-xs">Resume shares this page, fields and permitted tab titles/sites with the provider above. Actions need fresh approval.</p>
+        <p className="text-xs">Resume shares this page, fields and up to 10 permitted recent tabs with the provider above. Actions need fresh approval.</p>
         <div className="flex gap-2">
           <button type="button" className="chat-button" onClick={event => {
             if (!event.nativeEvent.isTrusted || active.current) return;
             const { taskId, goal } = offer;
+            chatId.current = newId();
             active.current = { taskId, history: [{ role: 'user', content: goal }] };
             setMessages([]);
             setBrowserMode(true);
@@ -191,8 +239,16 @@ export function ChatPanel({ id, headingId, open, demo, close }: {
       </div>}
       {provider && <label className="text-xs text-slate-300">
         <input type="checkbox" disabled={pending} checked={browserMode}
-          onChange={(event) => setBrowserMode(event.target.checked)} /> Browser tools · share page text, fields and permitted tab titles/sites with this provider
+          onChange={(event) => { setPermission(false); setBrowserMode(event.target.checked); }} /> Browser tools · share page content and up to 10 recent tab titles/sites; more on lookup
       </label>}
+      {permission && provider && !pending && <div className="grid gap-2 rounded-lg bg-slate-800 p-3"
+        ref={node => { node?.scrollIntoView({ block: 'nearest' }); }}>
+        <p>Share page content and fields with {provider.baseUrl} for this task? Includes up to 10 permitted recent tab titles and sites, more on lookup.</p>
+        <div className="flex gap-2">
+          <button className="chat-button" onClick={() => void send(true)}>Allow once</button>
+          <button className="chat-button" onClick={() => void send(false)}>Chat only</button>
+        </div>
+      </div>}
       {pending && active.current && <TaskProgress key={progress?.turn} progress={progress} stop={stop}
         answer={(answer) => {
           if (!active.current || !progress?.prompt) return;
@@ -217,7 +273,7 @@ export function ChatPanel({ id, headingId, open, demo, close }: {
               if (!event.repeat && !loadingProvider) void send();
             }
           }}
-          onChange={(event) => setDraft(event.target.value)}
+          onChange={(event) => { setPermission(false); setDraft(event.target.value); }}
           className="w-full resize-y rounded-lg border border-slate-600 bg-slate-950 p-2" />
         <button type="submit" className="chat-button justify-self-end"
           disabled={loadingProvider || (!provider && !memory) || !draft.trim() || pending}>{memory ? 'Save locally' : 'Send'}</button>

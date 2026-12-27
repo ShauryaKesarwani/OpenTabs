@@ -3,7 +3,8 @@ export const memoryLimit = 500;
 export interface Memory {
   id: string;
   text: string;
-  source: 'user-command';
+  source: 'user-command' | 'learned';
+  evidenceCount?: number;
   createdAt: number;
   updatedAt: number;
   scope: 'local' | 'chat';
@@ -43,7 +44,7 @@ export function selectMemories(records: Memory[], query: string): string[] {
   const terms = keywords(query);
   if (!terms.size) return [];
   return records
-    .filter((record) => record.scope === 'chat' && record.source === 'user-command'
+    .filter((record) => record.scope === 'chat' && (record.source === 'user-command' || record.source === 'learned')
       && typeof record.text === 'string' && record.text.length <= memoryLimit)
     .map((record) => ({
       record, score: [...keywords(record.text)].filter((word) => terms.has(word)).length,

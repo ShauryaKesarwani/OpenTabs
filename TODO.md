@@ -27,11 +27,19 @@ See [PROJECT_BRIEF.md](PROJECT_BRIEF.md) for scope and acceptance checks.
   - [x] Fill and verify the fixture using mock data without submitting it.
   - [x] Highlight verified targets and show a virtual cursor with a reduced-motion fallback. Verify in Chromium.
 - [x] List and switch permitted tabs and navigate to approved HTTP(S) pages.
+- [x] Look up tabs on demand, with title/site search, recent ordering, pagination and suspended-tab filtering.
+- [x] Expose upload labels without filenames, report limited snapshots and support date fields and native dropdown selection with revalidation.
+- [x] Use generic, compact page tools: viewport, forms, interactive elements, visible text, paginated full text and article extraction. Include up to ten recently used loaded tabs with permission and keep broader search separate.
+- [x] Add one-task browser prompts and a permission page for outstanding browser grants.
+- [x] Keep the WXT React toolbar with initial sizing, New chat and History. Compare development and built popup rendering in Firefox.
+- [ ] Verify Google results, Skyscanner redirects, airport/date pickers and cold popup timing in the affected Zen profile.
 - [x] Add per-site right Ctrl hold, Enter to send and Shift+Enter for a new line.
 - [ ] Verify overlay behavior during navigation and on restricted pages.
 - [ ] Make the character draggable and customizable. Persist position, respect reduced motion and avoid covering active fields.
 - [ ] Extend the verified cursor, target outlines and action summaries from the demo to agent tools. Include failure and keyboard cancel states.
-- [ ] Add select, reload and scoped close-tab actions with revalidation. Keep unrelated tabs untouched.
+- [ ] Add reload and scoped close-tab actions with revalidation. Keep unrelated tabs untouched.
+- [ ] Investigate native Zen, Firefox and Chrome split views for named tabs. Detect per-browser API support and explain when manual placement is needed.
+- [ ] Add browser-specific tab unloading/discard where supported. Match the requested tab, confirm ambiguous matches and protect active tabs, playing media and unsaved work.
 - [ ] Handle SPA changes, open shadow roots, frames with explicit access, downloads and unsupported widgets. Document handoffs for protected pages, CAPTCHA and native dialogs.
 - [ ] Add active-tab-only screenshot fallback with scaling, redaction, vision checks and explicit sharing. Never silently switch tabs for capture.
 
@@ -46,12 +54,16 @@ See [PROJECT_BRIEF.md](PROJECT_BRIEF.md) for scope and acceptance checks.
 - [ ] Add pause/resume for interrupted in-page tasks. Reconcile uncertain effects with the page and user before continuing; never replay writes or reuse old approvals.
 - [x] Run a repeatable local benchmark for task completion, wrong actions, provider calls and latency (`scripts/benchmark.mjs`).
 - [ ] Benchmark live provider accuracy, cost and latency against the same fixtures before adding reasoning or hybrid routing. Compare indexed targeting with a second planning model only with separate destination consent.
-- [ ] Add streaming, usage reporting, token budgets, bounded read retries and error recovery. Exercise long tasks across browser suspension.
+- [x] Show last-call token use and remaining context from reported usage and model limits, with labeled estimates and manual window settings.
+- [ ] Add streaming, token budgets, bounded read retries and error recovery. Exercise long tasks across browser suspension.
 - [ ] Extend destination-aware approvals to consequential tools only after controlled fixture coverage (submissions, sending, purchases, destructive actions and sensitive flows).
 - [~] Add BYOK through an OpenAI-compatible base URL. The direct adapter and settings are implemented. Verify a live provider before expanding providers.
   - [x] Add model discovery, a connection check, and separate or shared providers for STT and TTS. Verify with a localhost mock in Chromium.
   - [x] Show the selected chat model's advertised image-input support in Settings. Verify supported, unsupported and unknown in Chromium.
   - [x] Label discovered STT and TTS models with supported, unsupported or unknown.
+  - [x] Add Groq Whisper and Orpheus capability defaults, speech presets for Groq, OpenAI and Gemini, and native dropdown contrast styling.
+  - [x] Refresh settings with section navigation, common chat providers and custom endpoints.
+  - [ ] Verify live Groq and Gemini speech formats, key permissions and model availability. Evaluate additional Hermes-style speech choices such as ElevenLabs.
   - [x] Show Vision, STT and TTS badges together in settings and chat. Keep the selected chat model’s reported capabilities across reloads.
   - [x] Verify Firefox development CSS maps, demo fill and opening the document library on the local fixture.
   - [ ] Recheck reported demo and Documents failures in the affected Zen profile after refreshing the temporary extension and fixture.
@@ -76,7 +88,8 @@ See [PROJECT_BRIEF.md](PROJECT_BRIEF.md) for scope and acceptance checks.
 
 ## Opt-in learning while using OpenTabs
 
-- [ ] Add separate switches for learning from corrections/repeated requests and coarse browsing preferences. Both default off; support pause, site exclusions and retention limits.
+- [x] Opt-in local learning every four turns for recognized chat preferences. Store suggestions privately and allow inspection, editing, sharing and deletion.
+- [ ] Expand correction handling and add a separate opt-in for coarse browsing preferences, site exclusions and retention limits.
 - [ ] Aggregate minimal local evidence, e.g. repeated choices of a music service. Never record arbitrary page histories, keystrokes, credentials, private windows or sensitive form contents.
 - [ ] Propose memories with evidence and confidence. Let users accept, edit, reject or suppress suggestions. Inferred information cannot authorize actions or become a confirmed application fact automatically.
 - [ ] Consolidate duplicate observations locally on a bounded schedule. Ask before sending excerpts to a model. Support inspection, correction, deletion, export, import and clearing observations, derived indexes and related suggestions.

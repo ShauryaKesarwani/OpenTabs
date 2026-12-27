@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { browser } from 'wxt/browser';
 import { listMemories, memoryLimit, updateMemory, type Memory } from '../../src/memory';
 
 function MemoryRow({ record, refresh }: { record: Memory; refresh: () => Promise<Memory[]> }) {
@@ -23,7 +24,7 @@ function MemoryRow({ record, refresh }: { record: Memory; refresh: () => Promise
     <li className="border-t border-slate-300 py-3">
       <fieldset disabled={busy} className="grid gap-2">
         <legend className="mb-1 text-sm">
-          Saved from chat · {new Date(record.createdAt).toLocaleString()}
+          {record.source === 'learned' ? `Learned preference · ${record.evidenceCount} of 4 turns` : 'Saved from chat'} · {new Date(record.createdAt).toLocaleString()}
           {record.revision > 1 && ` · Updated ${new Date(record.updatedAt).toLocaleString()}`}
         </legend>
         {draft === null ? <>
@@ -56,6 +57,7 @@ function MemoryRow({ record, refresh }: { record: Memory; refresh: () => Promise
 }
 
 export function MemorySettings() {
+  const [learning, setLearning] = useState<boolean>();
   const [records, setRecords] = useState<Memory[]>([]);
   const [status, setStatus] = useState('Loading memories…');
 
@@ -67,6 +69,7 @@ export function MemorySettings() {
   }
 
   useEffect(() => {
+    void browser.storage.local.get('learningEpoch').then(data => setLearning(!!data.learningEpoch));
     const load = () => void refresh().catch(() => setStatus('Could not load memories. Reload settings.'));
     load();
     window.addEventListener('focus', load);
@@ -94,8 +97,16 @@ export function MemorySettings() {
           Export all as JSON
         </button>}
       </div>
-      <p className="text-sm">Only explicit requests like “Remember I prefer morning flights” are saved.
-        Memories stay in this browser unless you enable sharing for individual entries.</p>
+      <label className="flex items-center gap-2 font-medium">
+        <input type="checkbox" checked={!!learning} disabled={learning === undefined}
+          onChange={event => {
+            const enabled = event.currentTarget.checked;
+            void browser.storage.local.set({ learningEpoch: enabled ? crypto.randomUUID() : null })
+              .then(() => setLearning(enabled), () => setStatus('Could not change learning settings.'));
+          }} /> Learn preferences from chat
+      </label>
+      <p className="text-sm">Every four turns, look locally for explicit preferences or repeated choices about reply style, units, travel and themes. Private chats are excluded. Review learned notes here before sharing.</p>
+      <p className="text-sm">Use /remember for other facts. Sharing is off by default for each memory.</p>
       {status && <p role="status">{status}</p>}
       <ul>{records.map((record) => <MemoryRow key={`${record.id}:${record.revision}`} record={record}
         refresh={refresh} />)}</ul>

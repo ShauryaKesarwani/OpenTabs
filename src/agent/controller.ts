@@ -2,7 +2,7 @@ import { browser } from 'wxt/browser';
 import { agentRequest, type AgentReply, type AgentStart, type Progress } from '../protocol/agent';
 import { agentProvider } from '../providers/agent';
 import { getProviderSettings } from '../settings/provider';
-import { canShareContext } from '../settings/browser-context';
+import { canShareContext, ensureAccess } from '../settings/browser-context';
 import { browserExecutor, type Scope } from '../browser/agent-executor';
 import { remember, relevantMemories } from '../memory';
 import { completedSteps, nextDecision, type Context, type Decision } from './loop';
@@ -43,9 +43,9 @@ async function advance(task: Task, pending?: Pending, answer?: string): Promise<
   if (Date.now() > task.deadline) throw new Error('Expired task');
   const settings = await getProviderSettings();
   signal.throwIfAborted();
-  if (start.browserMode && !await canShareContext()) {
+  if (start.browserMode && !(pending ? await canShareContext() : await ensureAccess('page', signal))) {
     await cancel(task, 'no permission');
-    return { error: 'Allow page and browsing data in the OpenTabs toolbar popup first.' };
+    return { error: 'Page sharing was not granted. No further actions were taken.' };
   }
   if (!settings || settings.baseUrl !== start.baseUrl || settings.model !== start.model) {
     throw new Error('Provider changed');
@@ -85,10 +85,10 @@ async function advance(task: Task, pending?: Pending, answer?: string): Promise<
     }
     const result = await executor.execute(action, pending.prompt, answer);
     signal.throwIfAborted();
-    if (['click', 'type', 'scroll', 'wait', 'read'].includes(action.tool)) {
+    if (['click', 'type', 'select', 'scroll', 'wait', 'read'].includes(action.tool)) {
       // Keep one live snapshot, not a sequence of expired element handles.
       context.observation = action.tool === 'read'
-        ? { origin: new URL(scope.url).origin, currentPage: result, openTabs: await executor.tabs() }
+        ? { origin: new URL(scope.url).origin, currentPage: result }
         : await executor.observe();
     }
     context.steps.push({ action, id, result: action.tool === 'read' ? { refreshed: true } : result });
@@ -100,10 +100,12 @@ async function advance(task: Task, pending?: Pending, answer?: string): Promise<
   signal.throwIfAborted();
   await checkpoint(task, 'deciding');
   // A user can delete a source or revoke sharing while a tool waits for confirmation.
-  const [current, memories] = await Promise.all([
+  const [current, memories, recentTabs] = await Promise.all([
     getProviderSettings(),
     task.privateTab ? [] : relevantMemories(start.messages.at(-1)!.content),
+    start.browserMode && !task.privateTab ? executor.recentTabs() : undefined,
   ]);
+  context.recentTabs = recentTabs;
   context.memories = memories;
   if (!current || current.baseUrl !== settings.baseUrl || current.model !== settings.model ||
       current.apiKey !== settings.apiKey || (start.browserMode && !await canShareContext())) {
@@ -112,11 +114,16 @@ async function advance(task: Task, pending?: Pending, answer?: string): Promise<
   const decision = await nextDecision(context, agentProvider(settings), signal);
   if ('text' in decision) {
     await cancel(task, 'finished');
-    return decision;
+    return { ...decision, usage: context.usage };
+  }
+  if ((decision.action.tool === 'tabs' || decision.action.tool === 'switch_tab') &&
+      !await ensureAccess('tabs', signal)) {
+    await cancel(task, 'no permission');
+    return { error: 'Tab lookup cancelled. Tab access was not granted.' };
   }
   const prompt = await executor.prompt(decision.action);
   signal.throwIfAborted();
-  const progress = { turn: crypto.randomUUID(), prompt, todos: task.todos,
+  const progress = { turn: crypto.randomUUID(), prompt, todos: task.todos, usage: context.usage,
     status: `Step ${completedSteps(context) + 1} · ${decision.action.tool}` };
   task.pending = { ...decision, ...progress };
   await checkpoint(task, prompt ? 'awaiting user' : 'ready');

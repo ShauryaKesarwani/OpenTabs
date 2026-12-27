@@ -1,5 +1,5 @@
 import { browser } from 'wxt/browser';
-import type { CatalogModel } from '../providers/model-catalog';
+import { validWindow, type CatalogModel } from '../providers/model-catalog';
 
 export type ProviderEndpoint = {
   baseUrl: string;
@@ -80,6 +80,7 @@ export async function getProviderSettings(): Promise<ProviderSettings | null> {
     const metadata = values.chatMetadata;
     const chatMetadata: CatalogModel = { id: values.model };
     if (metadata?.id === values.model) {
+      if (validWindow(metadata.contextLength)) chatMetadata.contextLength = metadata.contextLength;
       for (const key of ['imageInput', 'stt', 'tts'] as const) {
         const flag = metadata[key];
         if (typeof flag === 'boolean' || flag === null) chatMetadata[key] = flag;

@@ -23,6 +23,7 @@ export default defineContentScript({
     let feedbackLayer: HTMLElement | undefined;
     let assistantContainer: HTMLElement | undefined;
     let openVersion = 0;
+    let view: 'new' | 'history' | undefined;
     const demo = isDemoFixture(location.href);
     const pageTools = createPageTools();
     const feedback = createDemoFeedback();
@@ -36,7 +37,7 @@ export default defineContentScript({
     }, feedback.clear);
 
     function render() {
-      root?.render(<FloatingAssistant openVersion={openVersion} demo={demo} />);
+      root?.render(<FloatingAssistant openVersion={openVersion} view={view} demo={demo} />);
     }
 
     function mount() {
@@ -73,7 +74,8 @@ export default defineContentScript({
       return mounting;
     }
 
-    function open() {
+    function open(next?: 'new' | 'history') {
+      view = next;
       openVersion += 1;
       return mount().then(render);
     }
@@ -98,7 +100,8 @@ export default defineContentScript({
         if (result) respond(result);
         return;
       }
-      void open().then(() => respond(true), () => respond(false));
+      const next = 'view' in message && (message.view === 'new' || message.view === 'history') ? message.view : undefined;
+      void open(next).then(() => respond(true), () => respond(false));
       return true;
     };
     browser.runtime.onMessage.addListener(onMessage);

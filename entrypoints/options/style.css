@@ -2,20 +2,117 @@
 
 :root {
   color-scheme: light dark;
-  font: 1rem/1.5 system-ui, sans-serif;
+  font: 15px/1.5 system-ui, sans-serif;
+  --canvas: light-dark(#f4f7fc,#0e1523);
+  --paper: light-dark(#fff,#161f30);
+  --ink: light-dark(#15243d,#edf4ff);
+  --quiet: light-dark(#52647e,#aabbd5);
+  --line: light-dark(#dce4f0,#32415a);
+  --accent: light-dark(#2159bb,#9ec5ff);
+  --tint: light-dark(#e5efff,#233d63);
+  color: var(--ink);
+  background: var(--canvas);
+  accent-color: #2863c9;
+  scroll-padding-top: 2rem;
 }
 
 main {
-  max-width: 36rem;
+  max-width: 46rem;
   margin: 3rem auto;
-  padding: 0 1rem;
+  min-width: 0;
+  padding: 0 1rem 4rem;
 }
 
 h1 {
-  font-size: 1.75rem;
+  font-size: 2rem;
+  font-weight: 680;
+  letter-spacing: -.035em;
   margin: 0 0 1.5rem;
 }
 
+.settings-layout {
+  display: grid;
+  grid-template-columns: 12rem minmax(0, 46rem);
+  gap: clamp(1rem, 5vw, 5rem);
+  max-width: 66rem;
+  margin: auto;
+  padding-inline: 1rem;
+}
+.settings-layout main { width: 100%; }
+aside { position: sticky; top: 3rem; align-self: start; }
+.brand { display: flex; align-items: center; gap: .65rem; font-size: 1.25rem; font-weight: 700; letter-spacing: -.035em; }
+nav { display: grid; gap: .25rem; margin-top: 2rem; }
+nav a { padding: .65rem 1rem; color: var(--quiet); font-weight: 550; border-radius: .65rem; }
+nav a:hover, nav a[aria-current] { background: var(--tint); color: var(--accent); }
+.settings-layout main section {
+  padding: clamp(1rem,3vw,1.75rem);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 1.15rem;
+  box-shadow: 0 4px 18px #10295606;
+  margin-bottom: 1.25rem;
+}
+h2 { font-size: 1.3rem; letter-spacing: -.025em; font-weight: 650; }
+p { color: var(--quiet); font-size: .9rem; }
+[role="alert"] { color: light-dark(#b02743,#ffaeba); }
+fieldset { min-width: 0; }
+#providers fieldset fieldset {
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  padding: 1.2rem 0 0;
+  gap: 1rem;
+}
+#providers legend { padding: 0 .85rem 0 0; font-size: 1.05rem; }
+#providers label { font-size: .92rem; font-weight: 550; }
+input:not([type="checkbox"],[type="radio"],[type="file"]), select, textarea {
+  width: 100%;
+  min-width: 0;
+  font-weight: 400;
+  border: 1px solid var(--line);
+  border-radius: .6rem;
+  padding: .62rem .8rem;
+  background-color: var(--canvas);
+  color: var(--ink);
+  color-scheme: light dark;
+}
+select option { background: Canvas; color: CanvasText; }
+select option:is(:hover, :checked, :focus) { color: HighlightText; background: Highlight; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+button { cursor: pointer; }
+button:disabled { cursor: default; }
+.provider-list { display: grid; gap: .45rem; grid-template-columns: repeat(4, minmax(0,1fr)); }
+.provider-list button:last-child { grid-column: span 2; }
+.provider-list button, #providers :is(button[type="button"],button:not([type])) {
+  border: 1px solid var(--line);
+  border-radius: .65rem;
+  padding: .45rem .75rem;
+  font-weight: 550;
+  font-size: .87rem;
+}
+#providers button:is(:hover,[aria-pressed="true"]):not(:disabled):not([type="submit"]) {
+  color: var(--accent); background: var(--tint); border-color: var(--accent);
+}
+.save-row {
+  display: flex; align-items: center; gap: .85rem; position: sticky; bottom: 0;
+  padding: .9rem 0; background: var(--paper); border-top: 1px solid var(--line);
+}
+.save-row button { background: #235dc3; border-radius: .65rem; font-weight: 600; flex-shrink: 0; }
+.save-row button:hover { background: #184da9; }
+@media (max-width: 760px) {
+  .provider-list { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .settings-layout { display: block; padding: 0; }
+  aside { top: 0; padding: .7rem 1rem; z-index: 2; background: var(--canvas); }
+  nav { display: flex; overflow-x: auto; margin-top: .4rem; }
+  nav a { padding: .45rem .65rem; }
+  .settings-layout main { margin-top: .5rem; }
+  :root { scroll-padding-top: 8rem; }
+  .save-row { flex-wrap: wrap; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html { scroll-behavior: smooth; }
+  button, nav a { transition: background-color .14s, border-color .14s; }
+}
 .visibility-setting {
   display: flex;
   align-items: center;

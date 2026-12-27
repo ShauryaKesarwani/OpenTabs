@@ -31,6 +31,18 @@ export async function remember(text: string): Promise<void> {
   await transact<void>('readwrite', (store) => store.add(record));
 }
 
+export async function learnPreference(text: string, evidenceCount: number) {
+  const record: Memory = { ...createMemory(text), source: 'learned', evidenceCount };
+  return transact<boolean>('readwrite', (store, done) => {
+    const request = store.getAll();
+    request.onsuccess = () => {
+      if ((request.result as Memory[]).some(item => item.text.toLowerCase() === text.toLowerCase())) return done(false);
+      store.add(record);
+      done(true);
+    };
+  });
+}
+
 export function listMemories(): Promise<Memory[]> {
   return transact<Memory[]>('readonly', (store, done) => {
     const request = store.getAll();

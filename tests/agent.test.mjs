@@ -6,6 +6,12 @@ import { nextDecision } from '../src/agent/loop.ts';
 const click = { id: 'step', action: { tool: 'click', id: 'field' } };
 const decide = async () => click;
 
+test('page and tab lookups are bounded and accept only known modes', () => {
+  assert.throws(() => parseAction('read', '{"mode":"html"}'));
+  assert.equal(parseAction('read', '{"mode":"forms"}').mode, 'forms');
+  assert.throws(() => parseAction('tabs', '{"offset":-1}'));
+});
+
 test('mock provider cannot enable tools, exceed the task limit or act after Stop', async () => {
   const abort = new AbortController();
   const context = { steps: [], browserMode: false };

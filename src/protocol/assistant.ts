@@ -19,7 +19,7 @@ export type AssistantRequest =
 export type AssistantReply =
   | { provider: PublicProvider | null }
   | { text: string }
-  | { speechAudio: string }
+  | { speechAudio: string; mimeType: 'audio/mpeg' | 'audio/wav' }
   | { error: string };
 
 export function isAssistantRequest(value: unknown): value is AssistantRequest {

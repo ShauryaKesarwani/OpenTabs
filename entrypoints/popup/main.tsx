@@ -23,10 +23,10 @@ function Popup() {
 
   const [launchStatus, setLaunchStatus] = useState('');
 
-  async function launchAssistant() {
+  async function launchAssistant(view?: 'new' | 'history') {
     setLaunchStatus('Opening…');
     try {
-      const result = await browser.runtime.sendMessage({ type: 'launch-assistant' });
+      const result = await browser.runtime.sendMessage({ type: 'launch-assistant', view });
       if (result?.opened === true) {
         window.close();
         return;
@@ -51,7 +51,11 @@ function Popup() {
   return (
     <main>
       <h1>OpenTabs</h1>
-      <button type="button" onClick={() => void launchAssistant()}>Open assistant</button>
+      <button id="launch" type="button" onClick={() => void launchAssistant()}>Open assistant</button>
+      <div className="chats">
+        <button type="button" onClick={() => void launchAssistant('new')}>New chat</button>
+        <button type="button" onClick={() => void launchAssistant('history')}>History</button>
+      </div>
       <button type="button" onClick={() => void browser.runtime.openOptionsPage()}>Settings</button>
       <p role="status">{launchStatus}</p>
       <Permissions />

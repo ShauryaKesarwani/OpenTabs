@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { browser } from 'wxt/browser';
 import { listProviderModels, type CatalogModel } from '../../src/providers/model-catalog';
 import { ModelBadges, optionLabel } from '../../src/ui/ModelBadges';
+import { google } from '../../src/providers/speech-presets';
 import { normalizeBaseUrl, providerPermission, type ProviderEndpoint } from '../../src/settings/provider';
 
 const buttonClass = 'rounded-md border border-slate-400 px-2 py-1 text-sm disabled:opacity-50';
@@ -63,10 +64,10 @@ export function ProviderModelField({ endpoint, model, label, required, metadata,
         onChange={(event) => onChange(event.target.value)} />
     </label>
     {model.trim() && <ModelBadges url={endpoint.baseUrl} model={selected} />}
-    <div className="flex flex-wrap gap-2">
+    {endpoint.baseUrl !== google && <div className="flex flex-wrap gap-2">
       <button type="button" className={buttonClass} disabled={pending} onClick={() => void query(true)}>Load models</button>
       <button type="button" className={buttonClass} disabled={pending} onClick={() => void query(false)}>Check connection</button>
-    </div>
+    </div>}
     {current?.showPicker && !!current.models?.length && <label className="grid gap-1">
       Choose a discovered model
       <select value={current.models.some(({ id }) => id === model) ? model : ''} onChange={(event) => onChange(event.target.value)}
@@ -77,7 +78,7 @@ export function ProviderModelField({ endpoint, model, label, required, metadata,
         </option>)}
       </select>
     </label>}
-    <p className="text-xs">✓ Supported · × Not supported · ? Unknown. Load models to check provider metadata.</p>
-    <p role="status" className="text-sm">{current?.status}</p>
+    {endpoint.baseUrl !== google && <p className="text-xs">✓ Supported · × Not supported · ? Unknown. Hover a badge to see its source.</p>}
+    {current?.status && <p role="status" className="text-sm">{current.status}</p>}
   </div>;
 }
