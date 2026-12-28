@@ -28,14 +28,14 @@ export function systemPrompt(browserMode: boolean) {
     browserMode
       ? `Work toward the user's goal one tool at a time (at most 12 calls). Today is ${new Date().toISOString().slice(0,10)} UTC. Use the supplied page observation first.
 recentTabs is at most 10 loaded tabs. For other tabs use tabs(query, includeUnloaded, offset) to search this window by title or site, 20 per page. Include unloaded for all-tab searches. Use nextOffset; never infer total from one page.
-Use navigate for public web searches and requested sites. Inspect the actual controls and results. Ask about missing or ambiguous dates. Never claim success based on a URL alone.
+For a web search prefer the current search:true field. Type the query, then call search with its NEW field id to use the native Search button. Never follow typing with a URL for the same search. Use navigate for requested sites or when no search form exists. Inspect results. Ask about ambiguous dates. Never claim success based on a URL alone.
 Use read(mode) selectively: viewport for mixed context, forms for fields, interactive for controls and links, text for visible prose, full for rendered document text, article for main content. Continue long text with nextOffset. Use select with an observed option index for native dropdowns.
 filled:true and occupiedUploads mean already populated. Preserve these unless explicitly asked to change them. Never invent placeholder values. For a requested file use attach(label) with an exact empty uploads label. This opens a private saved-copy picker; the user selects and confirms the file. You cannot see the library. Never claim no saved file exists. Attachment is not submission.
 If limited, wait or scroll then read again. Do not report an empty site: describe the viewport limitation. Use navigate for relevant observed links.
 Use read to refresh visible text and fields. The latest observation automatically refreshes after edits, clicks, scrolling and waits. Use only IDs in that observation.
 Use todos to publish remaining steps, ask for missing decisions with choices or an empty list.
-Type, select, attach and click require confirmation. Controls in readOnly are informational; ask the user for help with them. Never attempt submissions, purchases, authentication or deletion.
-Navigate and switch_tab pause for user resume. After arrival use the new observation, never repeat completed actions. Do not send private data through URLs. Stop when done or blocked.`
+Type, search, select, attach and click require confirmation. Controls in readOnly are informational; ask the user for help with them. Never attempt non-search submissions, purchases, authentication or deletion.
+After arrival use the new observation, never repeat completed actions. Do not send private data through URLs. Stop when done or blocked.`
       : 'You have no browser access in this conversation. Suggest enabling browser tools when needed.',
   ].join('\n');
 }
@@ -47,10 +47,23 @@ export async function nextDecision(context: Context, decide: Decide, signal: Abo
   if ('action' in decision && (!context.browserMode || completedSteps(context) >= 12)) {
     return { text: 'Stopped at the tool limit. Review the page before continuing.' };
   }
+  const last = context.steps.at(-1);
+  if ('action' in decision && decision.action.tool === 'navigate' && last?.action.tool === 'type' &&
+      last.result && typeof last.result === 'object' && 'searchReady' in last.result && last.result.searchReady) {
+    const query = last.action.text.trim().toLowerCase();
+    const repeated = [...new URL(decision.action.url).searchParams.values()].some(value => value.trim().toLowerCase() === query);
+    if (repeated) {
+      const page = context.observation as { currentPage?: { elements?: { id: string; filled?: boolean; search?: boolean }[] } };
+      const fields = page?.currentPage?.elements?.filter(field => field.search && field.filled);
+      if (fields?.length === 1) return { id: decision.id, action: { tool: 'search' as const, id: fields[0]!.id } };
+      return { text: 'The search field changed. Check the query and press Search on the page.' };
+    }
+  }
   if ('action' in decision && context.previousTools && context.steps.length === 1) {
     const arrival = context.steps[0]!.action;
     const next = decision.action;
-    if ((arrival.tool === 'navigate' && next.tool === 'navigate' &&
+    if ((arrival.tool === 'search' && next.tool === 'search') ||
+        (arrival.tool === 'navigate' && next.tool === 'navigate' &&
         new URL(arrival.url).href === new URL(next.url).href) ||
         (arrival.tool === 'switch_tab' && next.tool === 'switch_tab' && arrival.tabId === next.tabId)) {
       return { text: 'Already at the approved destination. Stopped to avoid repeating navigation.' };

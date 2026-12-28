@@ -53,7 +53,16 @@ export function browserExecutor(scope: Scope, signal: AbortSignal) {
       return { kind: 'attachment', choices: ['Decline'], attachment: { ticket: target.ticket, index: 0, files },
         text: `${origin}\nAttach to: ${target.label}\nThis site can read or upload your file immediately.` };
     }
-    if (action.tool === 'click' || action.tool === 'type' || action.tool === 'select') {
+    if (action.tool === 'search') {
+      const target = await page({ tool: 'describe', id: action.id });
+      if (!('search' in target) || typeof target.search !== 'string' || new URL(target.search).origin !== origin ||
+          !('query' in target) || typeof target.query !== 'string') {
+        throw new TaskError('No eligible search form. Check the query and press Search on the page.');
+      }
+      destination = target.search;
+      const url = new URL(destination);
+      text = `Search this site for ${JSON.stringify(target.query)}?\n${url.origin}${url.pathname}`;
+    } else if (action.tool === 'click' || action.tool === 'type' || action.tool === 'select') {
       const target = await page({ tool: 'describe', id: action.id });
       if (!('label' in target) || typeof target.label !== 'string' || !target.label.trim()) throw new Error('Stale target');
       text = `${origin}\n${action.tool === 'click' ? 'Click' : 'Replace text in'}: ${target.label.slice(0, 200)}`;
@@ -66,7 +75,7 @@ export function browserExecutor(scope: Scope, signal: AbortSignal) {
       }
     } else if (action.tool === 'navigate') {
       destination = new URL(action.url).href;
-      text = `Open in ${action.newTab ? 'a new tab' : 'this tab'} and pause?\n${destination}`;
+      text = `Open in ${action.newTab ? 'a new tab' : 'this tab'}?\n${destination}`;
     } else if (action.tool === 'switch_tab') {
       if (!await browser.permissions.contains({ permissions: ['tabs'] })) throw new Error('Tab unavailable');
       const target = await browser.tabs.get(action.tabId);
@@ -75,12 +84,13 @@ export function browserExecutor(scope: Scope, signal: AbortSignal) {
       const url = new URL(target.url);
       if (url.username || url.password) throw new Error('Unsafe destination');
       destination = url.href;
-      text = `Switch to tab ${action.tabId} and pause?\n${destination}`;
+      text = `Switch to tab ${action.tabId}?\n${destination}`;
     } else return;
     if (destination) {
       const access = await browser.permissions.contains({ origins: [providerPermission(destination)] });
-      text += '\nKeep this chat locally for up to 2 minutes. ' +
-        (access ? 'Choose Resume on arrival.' : 'If the panel is hidden, open OpenTabs from the toolbar there and choose Resume.');
+      text += '\nContinue shares the destination page and permitted recent tabs with your provider.' +
+        (access ? '' : ' If the panel is hidden, open OpenTabs there from the toolbar.');
+      return { kind: 'approval', text, choices: ['Allow & continue', 'Allow & pause', 'Decline'], destination };
     }
     return { kind: 'approval', text, choices: ['Allow once', 'Decline'], destination };
   }
@@ -104,11 +114,19 @@ export function browserExecutor(scope: Scope, signal: AbortSignal) {
     const required = await prompt(action);
     signal.throwIfAborted();
     if (required?.kind === 'approval' && (requested?.kind !== 'approval' ||
-        required.text !== requested.text || answer !== 'Allow once')) throw new Error('Approval missing or stale');
+        required.text !== requested.text || required.destination !== requested.destination ||
+        !answer || !required.choices.includes(answer) || answer === 'Decline')) throw new TaskError('Approval expired or the target changed.');
     switch (action.tool) {
       case 'ask': return { answer };
       case 'todos': return { updated: true };
       case 'tabs': return tabs(action);
+      case 'search': {
+        const url = required?.destination;
+        if (!url) throw new TaskError('Search destination unavailable.');
+        const result = await page(action);
+        if (!('dispatched' in result) || !result.dispatched) throw new TaskError('Check whether the search ran.');
+        return { tabId: scope.tabId, url };
+      }
       case 'wait':
         await new Promise<void>((resolve, reject) => {
           const timer = setTimeout(resolve, action.ms);

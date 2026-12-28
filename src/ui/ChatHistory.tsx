@@ -3,10 +3,10 @@ import { browser } from 'wxt/browser';
 import type { Chat } from '../agent/chats';
 import type { PublicProvider } from '../settings/provider';
 
-export async function historyRequest({ baseUrl, model }: PublicProvider, change: Chat | string) {
+export async function historyRequest({ baseUrl, model }: PublicProvider, change: string) {
   const send = () => browser.runtime.sendMessage({ type: 'chat-history', baseUrl, model, change });
   let reply = await send().catch(() => undefined);
-  if (!reply && change === 'list') reply = await send().catch(() => undefined);
+  if (!reply && (change === 'list' || change === 'current')) reply = await send().catch(() => undefined);
   return reply ?? { error: 'OpenTabs did not respond. Refresh this tab to reconnect after an extension update.' };
 }
 
@@ -36,7 +36,7 @@ export function ChatHistory({ provider, reset, showHistory, consumed }: {
     {error && <p role="alert">{error}</p>}
     {chats && <div className="mt-2 max-h-44 overflow-auto">
       <p>This browser session · {provider.model}. Reopening a chat restores messages only.</p>
-      {!chats.length && <p>No recent chats.</p>}
+      {!chats.length && <p>No recent chats. History is specific to this provider and model and clears on browser restart.</p>}
       {chats.map(chat => <div key={chat.id} className="flex gap-2 border-b border-slate-600 py-2">
         <button className="min-w-0 flex-1 truncate text-left text-sky-200" onClick={() => {
           reset(chat); setChats(undefined);

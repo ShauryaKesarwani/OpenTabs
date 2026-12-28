@@ -4,6 +4,8 @@ import { handleProviderRequest } from '../src/providers/openai-compatible';
 import { installDemoTasks } from '../src/browser/demo-task';
 import { installAgent } from '../src/agent/controller';
 import { openPanel } from '../src/browser/open-panel';
+import { installPanelSession } from '../src/browser/panel-session';
+import { installSiteAccess, webAccess } from '../src/settings/site-access';
 import { installChats } from '../src/agent/chats';
 import { openDocuments } from '../src/protocol/attachment';
 import { isAssistantRequest } from '../src/protocol/assistant';
@@ -22,6 +24,8 @@ export default defineBackground(() => {
   installDemoTasks();
   installAgent();
   installChats();
+  installPanelSession();
+  installSiteAccess();
   browser.runtime.onInstalled.addListener(() => {
     browser.contextMenus.create({ id: settingsMenuId, title: 'OpenTabs Settings', contexts: ['action'] });
   });
@@ -46,6 +50,14 @@ export default defineBackground(() => {
     }
 
     if (sender.tab?.id === undefined || sender.frameId !== 0 || !sender.url) return;
+    if (message && typeof message === 'object' && 'type' in message && message.type === 'shortcut-open' &&
+        sender.tab.active && /^https?:\/\//.test(sender.url)) {
+      const { id } = sender.tab;
+      const url = sender.url;
+      void browser.permissions.contains(webAccess).then(allowed => allowed
+        ? openPanel(id, undefined, url) : { opened: false }).then(respond, () => respond({ opened: false }));
+      return true;
+    }
     const documents = openDocuments.safeParse(message).data;
     if (documents && /^https?:\/\//.test(sender.url)) {
       if (sender.tab.incognito) {

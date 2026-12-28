@@ -3,6 +3,7 @@ import { inspectTarget, readContext, type Target } from './page-context.ts';
 
 export function createPageTools() {
   const handles = new Map<string, Target>();
+  let typedSearch: { field: HTMLInputElement | HTMLTextAreaElement; query: string } | undefined;
   let url = '';
   function discardRemoved(records: MutationRecord[]) {
     for (const record of records) for (const removed of record.removedNodes) {
@@ -54,9 +55,22 @@ export function createPageTools() {
         return { stale: true, error: 'Target unavailable or changed. Read the page again.' };
       }
       if (action.tool === 'describe') return { label: current.label,
+        ...(current.role === 'textbox' && current.search && current.original.trim() &&
+          typedSearch?.field === current.element && typedSearch.query === current.original && {
+          search: current.search.destination, query: current.original,
+        }),
         ...(previous.role === 'select' && { options: previous.options }) };
 
       invalidate();
+      if (action.tool === 'search' && current.role === 'textbox' && previous.role === 'textbox') {
+        const search = current.search;
+        if (!search || typedSearch?.field !== current.element || typedSearch.query !== current.original ||
+            !current.original.trim() || search.destination !== previous.search?.destination ||
+            search.button !== previous.search.button) return { error: 'Search changed.' };
+        typedSearch = undefined;
+        HTMLFormElement.prototype.requestSubmit.call(search.form, search.button);
+        return { dispatched: true };
+      }
       if (action.tool === 'select' && current.role === 'select' && previous.role === 'select') {
         const option = previous.options.find(item => item.index === action.index);
         if (!option || !current.options.some(item => item.index === action.index && item.label === option.label)) {
@@ -88,8 +102,11 @@ export function createPageTools() {
         field.value = action.text;
         field.dispatchEvent(new Event('input', { bubbles: true }));
         if (field.type === 'date') field.dispatchEvent(new Event('change', { bubbles: true }));
+        typedSearch = current.search && field.isConnected && field.value === action.text
+          ? { field, query: action.text } : undefined;
         return field.isConnected && location.href === url && field.value === action.text
-          ? { verified: true } : { error: 'Could not verify the edit. Read the page again.' };
+          ? { verified: true, ...(current.search && { searchReady: true }) }
+          : { error: 'Could not verify the edit. Read the page again.' };
       }
       return { error: 'Wrong action for this target.' };
     } catch {

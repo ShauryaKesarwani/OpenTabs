@@ -26,5 +26,7 @@ export type Progress = {
   prompt?: { kind: 'approval' | 'question' | 'attachment'; text: string; choices: string[]; destination?: string;
     attachment?: { ticket: string; index: number; files: { id: string; label: string }[] } };
 };
-export type Offer = Pick<AgentStart, 'chatId' | 'messages'> & { taskId: string; goal: string; expires: number };
-export type AgentReply = Progress | { text: string; usage?: ContextUsage; transferred?: boolean } | { error: string } | { offer: Offer | null };
+export type Offer = Pick<AgentStart, 'chatId' | 'messages'> & {
+  taskId: string; goal: string; expires: number; auto?: boolean; redirected?: boolean;
+};
+export type AgentReply = Progress | { text: string; usage?: ContextUsage; transferred?: boolean; notice?: string } | { error: string } | { offer: Offer | null };

@@ -109,6 +109,10 @@ export default defineContentScript({
         return;
       }
       if ('destination' in message && message.destination && message.destination !== location.href) return;
+      if ('restore' in message && message.restore && assistantContainer?.querySelector('section:not([hidden])')) {
+        respond(true);
+        return;
+      }
       const next = 'view' in message && (message.view === 'new' || message.view === 'history') ? message.view : undefined;
       void open(next).then(() => respond(true), () => respond(false));
       return true;

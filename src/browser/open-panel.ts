@@ -1,9 +1,9 @@
 import { browser } from 'wxt/browser';
 import { openAssistantMessage } from '../protocol/assistant';
 
-export async function openPanel(tabId: number, view?: 'new' | 'history', destination?: string) {
+export async function openPanel(tabId: number, view?: 'new' | 'history', destination?: string, restore = false) {
   async function openInTab() {
-    return await browser.tabs.sendMessage(tabId, { ...openAssistantMessage, view, destination }, { frameId: 0 }) === true;
+    return await browser.tabs.sendMessage(tabId, { ...openAssistantMessage, view, destination, restore }, { frameId: 0 }) === true;
   }
 
   try {

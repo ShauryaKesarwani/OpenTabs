@@ -30,7 +30,8 @@ See [PROJECT_BRIEF.md](PROJECT_BRIEF.md) for scope and acceptance checks.
 - [x] Look up tabs on demand, with title/site search, recent ordering, pagination and suspended-tab filtering.
 - [x] Expose upload labels without filenames, report limited snapshots and support date fields and native dropdown selection with revalidation.
 - [x] Use generic, compact page tools: viewport, forms, interactive elements, visible text, paginated full text and article extraction. Include up to ten recently used loaded tabs with permission and keep broader search separate.
-- [x] Add one-task browser prompts and a permission page for outstanding browser grants.
+- [x] Default to Send with page, remember Chat only and keep a permission page for outstanding native browser grants.
+- [x] Offer one optional cross-site setup for tab access and a lightweight right Ctrl shortcut. Verify registration with granted Chromium permissions.
 - [x] Keep the WXT React toolbar with initial sizing, New chat and History. Compare development and built popup rendering in Firefox.
 - [ ] Verify Google results, Skyscanner redirects, airport/date pickers and cold popup timing in the affected Zen profile.
 - [x] Add per-site right Ctrl hold, Enter to send and Shift+Enter for a new line.
@@ -50,7 +51,9 @@ See [PROJECT_BRIEF.md](PROJECT_BRIEF.md) for scope and acceptance checks.
 - [x] Verify the second local page stays untouched after interrupting the demo.
 - [x] Require one-time approval for editing, clicking, switching and navigating. Validate model arguments.
 - [ ] Expand hostile-page and permission-revocation tests. Verify native Firefox data grants.
-- [x] Continue approved navigation and tab switches using expiring, destination-bound handoffs, explicit Resume and fresh observations.
+- [x] Continue approved navigation and tab switches using expiring, destination-bound handoffs. Allow & continue authorizes one fresh observation. Paused or redirected tasks require Resume.
+- [x] Save incomplete requests in the background. Restore the open panel and conversation across reloads and foreground tabs. Verify Firefox history after reload and Chromium automatic continuation.
+- [x] Use reviewed native GET search forms after typing. Benchmark duplicate URL suppression, automatic arrival, reload and history on a controlled fixture.
 - [x] Reopen the panel on permitted destinations and carry bounded conversation context across same-tab navigation, new tabs and switches. Verify with a Chromium mock provider.
 - [x] Tolerate unrelated DOM updates, reject changed targets and refresh a stale description once before approval. Test the Kolkata tool call on a dynamic fixture.
 - [x] Retry dropped History reads, isolate malformed entries and test session history in Firefox and Chromium.

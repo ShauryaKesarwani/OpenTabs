@@ -11,6 +11,7 @@ test('only bounded, strict page actions are exposed to the provider', () => {
     { tool: 'read', script: 'alert(1)' }, { tool: 'scroll', direction: 'left' },
     { tool: 'describe', id: 'id' }, { tool: 'click', id: '' },
     { tool: 'type', id: 'id', text: 'x'.repeat(2001) },
+    { tool: 'search', id: '1.1', url: 'https://other.invalid' },
   ]) assert.equal(pageAction.safeParse(request).success, false);
 });
 
@@ -64,8 +65,26 @@ async function exercise(createPageTools) {
   const oldInput = (await read()).elements[1].id;
   input.replaceWith(input.cloneNode());
   const replaced = await type(oldInput);
+  const form = document.createElement('form');
+  form.action = location.href.split('#')[0];
+  form.setAttribute('role', 'search');
+  form.innerHTML = '<input type="search" name="q" aria-label="Search" value="Kolkata"><button>Search</button>';
+  document.body.prepend(form);
+  const search = async () => (await read()).elements[0];
+  const initial = await search();
+  form.method = 'post';
+  const staleSearch = await run({ tool: 'search', id: initial.id });
+  const blocked = [(await search()).search];
+  form.method = 'get';
+  form.action = 'https://other.invalid/search';
+  blocked.push((await search()).search);
+  form.action = location.href.split('#')[0];
+  form.insertAdjacentHTML('beforeend', '<input type="file" name="resume">');
+  blocked.push((await search()).search);
+  form.remove();
   const scroll = await run({ tool: 'scroll', direction: 'down' });
   return { snapshot, description, preserved, typed, edits, clicks, clicked, scroll, modes,
+    guarded: !!initial.search && !!staleSearch.error && blocked.every(flag => !flag),
     rejected: [changed, replay, renamed, navigated, option, replaced].every(result => !!result.error),
     rotated: fresh !== field.id && fresh !== toggle.id };
 }
@@ -106,6 +125,6 @@ test('filtered snapshot, approvals, stale handles, verified edits and clicks', {
     description: { label: 'Query' }, preserved: 'user edit', typed: { verified: true },
     edits: 1, clicks: 1, clicked: { dispatched: true }, scroll: { scrolled: true },
     modes: ['', ['select','textbox'], true, 'West', '', 'Below viewport Public', 0, true],
-    rejected: true, rotated: true,
+    rejected: true, rotated: true, guarded: true,
   });
 });

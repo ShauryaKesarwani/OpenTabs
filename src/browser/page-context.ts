@@ -1,6 +1,7 @@
 import { getRole, isDisabled } from 'dom-accessibility-api';
 import type { PageAction } from '../protocol/page-tools.ts';
 import { articleText } from './page-text.ts';
+import { searchForm } from './search-form.ts';
 
 const excluded = [
   'opentabs-assistant', 'script', 'style', 'noscript', 'template', 'iframe', 'object',
@@ -82,7 +83,7 @@ export function inspectTarget(element: Element) {
       sensitive.test(nameOf(element.labels?.[0])) ||
       !['', 'off', 'on', 'name', 'email', 'given-name', 'family-name'].includes(element.autocomplete) ||
       element.form?.querySelector('input[type=password i],input[autocomplete=one-time-code i]')) return;
-  return { ...scope, role: 'textbox' as const, label, element, original: element.value };
+  return { ...scope, role: 'textbox' as const, label, element, original: element.value, search: searchForm(element) };
 }
 
 export type Target = NonNullable<ReturnType<typeof inspectTarget>>;
@@ -141,6 +142,7 @@ export function readContext(handles: Map<string, Target>, { mode = 'viewport', o
       handles.set(id, target);
       elements.push({ id, role: target.role, label: target.label,
         ...(target.role !== 'button' && { filled: !!target.element.value }),
+        ...(target.role === 'textbox' && target.search && { search: true }),
         ...(target.role === 'select' && { options: target.options }),
         ...(target.element.type === 'date' && { format: 'YYYY-MM-DD' }) });
     } else if (prose && node instanceof Text && size < (anywhere ? 200_000 : offset + 3001) && node.parentElement &&

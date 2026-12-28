@@ -8,7 +8,10 @@ import { remember, relevantMemories } from '../memory';
 import { completedSteps, nextDecision, type Context, type Decision } from './loop';
 import { checkpoint as save, recoverCheckpoints } from './checkpoint';
 import { matches, resumedContext, type Continuation } from './continuation';
-import { installHandoffs, ordered, peek, replace, reveal } from './handoffs';
+import { installHandoffs, ordered, peek, replace } from './handoffs';
+import { follow } from '../browser/panel-session';
+import { openPanel } from '../browser/open-panel';
+import { recordChat } from './chats';
 
 type Pending = Extract<Decision, { action: unknown }> & Progress;
 type Task = {
@@ -45,16 +48,17 @@ async function advance(task: Task, pending?: Pending, answer?: string): Promise<
   if (Date.now() > task.deadline) throw new Error('Expired task');
   const settings = await getProviderSettings();
   signal.throwIfAborted();
+  if (!settings || settings.baseUrl !== start.baseUrl || settings.model !== start.model) {
+    throw new TaskError('Provider changed. Reopen the panel before continuing.');
+  }
+  if (!pending && !task.privateTab && !task.refreshed) await recordChat(start, scope.tabId);
   if (start.browserMode && !(pending ? await canShareContext() : await ensureAccess('page', signal))) {
     await cancel(task, 'no permission');
     return { error: 'Page sharing was not granted. No further actions were taken.' };
   }
-  if (!settings || settings.baseUrl !== start.baseUrl || settings.model !== start.model) {
-    throw new Error('Provider changed');
-  }
   const executor = browserExecutor(scope, signal);
   if (pending) {
-    if ((pending.prompt?.kind === 'approval' && answer !== 'Allow once') ||
+    if ((pending.prompt?.kind === 'approval' && answer === 'Decline') ||
         (pending.prompt?.kind === 'attachment' && answer === 'Decline')) {
       await cancel(task, 'declined');
       return { text: 'Action declined. Task stopped.' };
@@ -63,7 +67,7 @@ async function advance(task: Task, pending?: Pending, answer?: string): Promise<
     const { action, id } = pending;
     await checkpoint(task, `before:${action.tool}`);
     signal.throwIfAborted();
-    if (action.tool === 'navigate' || action.tool === 'switch_tab') {
+    if (action.tool === 'navigate' || action.tool === 'switch_tab' || action.tool === 'search') {
       return ordered(async () => {
         if (action.tool === 'switch_tab' && tasks.has(action.tabId)) throw new Error('Destination busy');
         const target = await executor.execute(action, pending.prompt, answer);
@@ -72,20 +76,23 @@ async function advance(task: Task, pending?: Pending, answer?: string): Promise<
         if (!target || !('tabId' in target) || typeof target.tabId !== 'number' ||
             !('url' in target) || typeof target.url !== 'string' || task.stopped) throw new Error('Stopped');
         if (!task.privateTab && (target.tabId === scope.tabId || !tasks.has(target.tabId))) {
+          await follow(target.tabId, start.chatId);
           await replace(target.tabId, {
+            auto: answer === 'Allow & continue',
             tabId: target.tabId, url: target.url, windowId: scope.windowId,
-            arriving: action.tool === 'navigate', action, id, taskId: crypto.randomUUID(),
+            arriving: action.tool !== 'switch_tab', action, id, taskId: crypto.randomUUID(),
             previousTools: [...(context.previousTools ?? []), ...context.steps.map(step => step.action.tool)],
             chatId: start.chatId, messages: start.messages, goal: task.goal,
             model: start.model, baseUrl: start.baseUrl,
             deadline: task.deadline, expires: Math.min(task.deadline, Date.now() + 120000),
           });
           if (task.stopped) await replace(target.tabId);
-          else if (action.tool === 'switch_tab') void reveal(target.tabId);
+          // A tab with an already open panel may have checked before the handoff existed.
+          else if (action.tool === 'switch_tab') void openPanel(target.tabId, undefined, target.url);
         }
         await cancel(task, 'navigation requested');
         return { transferred: !task.privateTab, text: task.privateTab ? 'Navigation requested. Task ended in private browsing.'
-          : 'Choose Resume in the destination tab. If the panel is hidden, open OpenTabs from the toolbar.' };
+          : 'Continued in the destination tab. If the panel is hidden, open OpenTabs from the toolbar.' };
       });
     }
     const result = await executor.execute(action, pending.prompt, answer);
@@ -100,6 +107,7 @@ async function advance(task: Task, pending?: Pending, answer?: string): Promise<
     if (action.tool === 'todos') task.todos = action.items;
     if (action.tool === 'ask' && answer) {
       start.messages = [...start.messages.slice(-13), { role: 'assistant', content: action.question }, { role: 'user', content: answer }];
+      if (!task.privateTab) await recordChat(start, scope.tabId);
     }
   } else {
     await checkpoint(task, 'started');
@@ -146,6 +154,15 @@ async function advance(task: Task, pending?: Pending, answer?: string): Promise<
   task.pending = { ...decision, ...progress };
   await checkpoint(task, prompt ? 'awaiting user' : 'ready');
   return progress;
+}
+
+async function runTurn(task: Task, pending?: Pending, answer?: string): Promise<AgentReply> {
+  const reply = await advance(task, pending, answer);
+  if (task.privateTab || !('text' in reply) || reply.transferred) return reply;
+  const saved = await recordChat(task.start, task.scope.tabId, reply.text).catch(() => undefined);
+  if (!saved) reply.notice = 'Could not save the reply in History.';
+  else if (saved.learned) reply.notice = 'New local preferences to review in Settings → Memories.';
+  return reply;
 }
 
 export function installAgent() {
@@ -219,15 +236,15 @@ export function installAgent() {
             (destination.url && destination.url !== scope.url) ||
             !await canShareContext()) return unavailable;
         if (request.type === 'agent-offer') {
-          const { taskId, goal, expires, messages, chatId } = item;
-          return { offer: { taskId, goal, expires, messages, chatId } };
+          const { taskId, goal, expires, messages, chatId, auto, redirected } = item;
+          return { offer: { taskId, goal, expires, messages, chatId, auto, redirected } };
         }
         if (tasks.has(tabId) || item.expires <= Date.now()) return unavailable;
         resumed = begin({ ...request, type: 'agent-start', browserMode: true,
           chatId: item.chatId, messages: item.messages }, scope, false, item);
         await replace(tabId);
         return resumed;
-      }).then(result => 'abort' in result ? advance(result) : result).then(respond, error => {
+      }).then(result => 'abort' in result ? runTurn(result) : result).then(respond, error => {
         if (resumed && tasks.get(tabId) === resumed) interrupt(tabId);
         respond({ error: error instanceof TaskError ? error.message : 'Resume interrupted. Check the page and provider settings.' });
       });
@@ -254,7 +271,7 @@ export function installAgent() {
       task.pending = undefined;
     }
     const active = task;
-    void recovered.then(() => advance(active, pending, request.type === 'agent-next' ? request.answer : undefined)).then(respond, error => {
+    void recovered.then(() => runTurn(active, pending, request.type === 'agent-next' ? request.answer : undefined)).then(respond, error => {
       if (tasks.get(tabId) === active) interrupt(tabId);
       respond({ error: error instanceof TaskError ? error.message : 'Task interrupted. Check the page, provider settings and tool support before retrying.' });
     });

@@ -25,6 +25,9 @@ const tasks = [
   { name: 'resume', prompt: 'Go to the arrival page, set Destination to Oslo, then preview.',
     steps: [['navigate'], edit, ['click', 'Preview']], calls: 4, reply: 'Route to Oslo',
     actions: [['destination', 'Oslo'], ['preview']] },
+  { name: 'search', prompt: 'Search for flights from Mumbai to Kolkata on 1 Jan.',
+    steps: [['type', 'Search', 'Mumbai to Kolkata 1 Jan'], ['navigate']], calls: 3,
+    reply: 'Search results', actions: [] },
 ];
 
 function completion({ messages, tools, model }, { task, calls }) {
@@ -35,6 +38,12 @@ function completion({ messages, tools, model }, { task, calls }) {
   assert.equal(observation.origin, origin);
   const { elements, text } = observation.currentPage;
   const results = messages.filter(m => m.role === 'tool');
+  if (task.name === 'search' && calls === 3) {
+    assert.equal(messages.find(m => m.tool_calls)?.tool_calls[0].function.name, 'search');
+    assert.equal(JSON.parse(results[0].content).arrived, true);
+    assert(text.includes(task.reply));
+    return { role: 'assistant', content: task.reply };
+  }
   assert.equal(results.length, calls - 1);
   for (const [index, result] of results.entries()) {
     assert.equal(result.tool_call_id, `step_${index}`);
@@ -54,6 +63,9 @@ function completion({ messages, tools, model }, { task, calls }) {
   assert(tools.some(tool => tool.function.name === name));
   const args = {};
   if (name === 'navigate') Object.assign(args, { url: `${origin}/arrival.html`, newTab: false });
+  if (name === 'navigate' && task.name === 'search') {
+    Object.assign(args, { url: `${origin}/wrong?q=Mumbai+to+Kolkata+1+Jan`, newTab: true });
+  }
   if (label) {
     const targets = elements.filter(el => el.label === label);
     assert.equal(targets.length, 1, label);
@@ -67,6 +79,10 @@ function completion({ messages, tools, model }, { task, calls }) {
 
 let active;
 const server = createServer(async (req, res) => {
+  if (req.method === 'GET' && req.url === '/search?q=Mumbai+to+Kolkata+1+Jan') {
+    return res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+      .end(fixture.toString().replace('Route number: 742', 'Search results'));
+  }
   if (req.method === 'GET' && req.url === '/benchmark.html') {
     return res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(fixture);
   }
@@ -135,7 +151,6 @@ async function openPanel(page) {
 async function measure(page, task) {
   await page.goto(`${origin}/benchmark.html`, { waitUntil: 'networkidle' });
   let control = await openPanel(page);
-  await control('input[type=checkbox]');
   await control('textarea');
   await page.keyboard.insertText(task.prompt);
   const start = performance.now();
@@ -144,7 +159,15 @@ async function measure(page, task) {
   for (const [name, label, value] of task.steps) {
     if (name === 'read') continue;
     if (name === 'navigate') {
-      await control('button', 'Allow once');
+      if (task.name === 'search') {
+        await control('button', 'Allow & continue');
+        await page.waitForURL(`${origin}/search?q=Mumbai+to+Kolkata+1+Jan`, { timeout: budgetMs });
+        assert.equal(await page.evaluate(() => sessionStorage.getItem('nativeSearch')), 'Search');
+        await page.locator('opentabs-assistant').waitFor({ state: 'attached', timeout: budgetMs });
+        control = await panel(page);
+        continue;
+      }
+      await control('button', 'Allow & pause');
       await page.waitForURL(`${origin}/arrival.html`, { timeout: budgetMs });
       await page.locator('opentabs-assistant').waitFor({ state: 'attached', timeout: budgetMs });
       control = await panel(page);
@@ -169,6 +192,15 @@ async function measure(page, task) {
   assert.equal(await page.locator('#destination').inputValue(), task.actions.length ? 'Oslo' : '');
   assert.equal(await page.locator('#result').textContent(), task.actions.length ? task.reply : '');
   assert.equal(active.calls, task.calls);
+  if (task.name === 'search') {
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.locator('opentabs-assistant').waitFor({ state: 'attached', timeout: budgetMs });
+    control = await panel(page);
+    await control('[role=log] li:last-child p:last-child', task.reply, false);
+    await control('button', 'History');
+    await control('button', task.prompt, false);
+    assert.equal(active.calls, task.calls, 'Reload must not replay the search');
+  }
   assert(active.latencyMs <= budgetMs, `${active.latencyMs}ms exceeded ${budgetMs}ms`);
 }
 

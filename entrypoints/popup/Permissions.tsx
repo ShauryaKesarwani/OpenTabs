@@ -2,18 +2,21 @@ import { useEffect, useState } from 'react';
 import { browser } from 'wxt/browser';
 import { getShortcutSite, toggleShortcut } from './shortcut-site';
 import { canShareContext, requestContextPermission } from '../../src/settings/browser-context';
+import { webAccess } from '../../src/settings/site-access';
 
 const tabsPermission = { permissions: ['tabs' as const] };
 
 export function Permissions() {
   const [site, setSite] = useState<Awaited<ReturnType<typeof getShortcutSite>>>();
   const [tabs, setTabs] = useState<boolean>();
+  const [everywhere, setEverywhere] = useState<boolean>();
   const [busy, setBusy] = useState(false);
   const [needsConsent, setNeedsConsent] = useState(false);
   const [status, setStatus] = useState('');
 
   useEffect(() => {
     void canShareContext().then((allowed) => setNeedsConsent(!allowed));
+    void browser.permissions.contains(webAccess).then(setEverywhere);
     void getShortcutSite().then(setSite, () => setStatus('Could not check site access.'));
     void browser.permissions.contains(tabsPermission).then(setTabs, () => setStatus('Could not check tab access.'));
   }, []);
@@ -40,8 +43,20 @@ export function Permissions() {
 
   return (
     <section aria-label="Optional access">
-      <p>Hold <strong>right Ctrl</strong> for 0.5 seconds to open the assistant.</p>
-      {site === 'fixture' ? <p>Shortcut active on this fixture.</p> : site ? (
+      <button disabled={busy || everywhere === undefined} onClick={() => void change(async () => {
+        const changed = everywhere ? await browser.permissions.remove(webAccess)
+          : await browser.permissions.request({ ...webAccess, ...tabsPermission });
+        setEverywhere(await browser.permissions.contains(webAccess));
+        setTabs(await browser.permissions.contains(tabsPermission));
+        if (!changed) return 'Access unchanged.';
+        if (everywhere) return 'All-site access removed. Reload open pages to apply.';
+        const launched = await browser.runtime.sendMessage({ type: 'launch-assistant' });
+        if (launched?.opened) window.close();
+        return 'Ready on regular websites.';
+      })}>{everywhere ? 'Remove all-site access' : 'Enable across sites & open'}</button>
+      <p>One setup for regular websites: hold <strong>right Ctrl</strong> to open, follow tasks across tabs and search tab titles.</p>
+      <details><summary>Individual permissions</summary>
+      {everywhere ? null : site === 'fixture' ? <p>Shortcut active on this fixture.</p> : site ? (
         <button disabled={busy} onClick={() => void change(async () => {
           const message = await toggleShortcut(site);
           setSite(await getShortcutSite());
@@ -59,6 +74,7 @@ export function Permissions() {
       <button disabled={busy || tabs === undefined} onClick={() => void change(toggleTabs)}>
         {tabs ? 'Revoke tab access' : 'Grant tab access'}
       </button>
+      </details>
       <p role="status">{status}</p>
     </section>
   );

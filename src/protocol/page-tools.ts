@@ -8,6 +8,7 @@ export const pageAction = z.discriminatedUnion('tool', [
     offset: z.int().min(0).max(200_000).optional() }),
   z.strictObject({ tool: z.literal('scroll'), direction: z.enum(['up', 'down']) }),
   z.strictObject({ tool: z.literal('type'), id, text: z.string().max(2000) }),
+  z.strictObject({ tool: z.literal('search'), id }),
   z.strictObject({ tool: z.literal('click'), id }),
   z.strictObject({ tool: z.literal('select'), id, index: z.int().min(0).max(9999) }),
 ]);

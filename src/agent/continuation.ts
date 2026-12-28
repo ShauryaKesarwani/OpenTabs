@@ -3,7 +3,7 @@ import type { AgentStart, Offer } from '../protocol/agent';
 import type { Context } from './loop';
 import type { Action } from './tools';
 
-export type Navigation = Extract<Action, { tool: 'navigate' | 'switch_tab' }>;
+export type Navigation = Extract<Action, { tool: 'navigate' | 'switch_tab' | 'search' }>;
 type Provider = Pick<AgentStart, 'baseUrl' | 'model'>;
 export type Continuation = Provider & Offer & {
   tabId: number;
@@ -27,7 +27,7 @@ export function resumedContext(item: Continuation): Context {
     browserMode: true, memories: [], messages: item.messages,
     previousTools: item.previousTools,
     steps: [{ action: item.action, id: item.id, result: {
-      arrived: true, resumedByUser: true, previouslyExecutedTools: item.previousTools,
+      arrived: true, resumedByUser: !item.auto, redirected: !!item.redirected, previouslyExecutedTools: item.previousTools,
     } }],
   };
 }

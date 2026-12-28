@@ -8,10 +8,17 @@
   <button type="button" id="filter">Filter</button>
   <button type="button" id="preview">Preview</button>
   <p id="result"></p>
+  <form action="/search" method="get" role="search">
+    <textarea name="q" aria-label="Search" role="combobox"></textarea>
+    <input type="submit" value="Search">
+  </form>
 </main>
 <script>
   const actions = [];
   const planner = document.querySelector('main');
+  document.querySelector('form').addEventListener('submit', event => {
+    sessionStorage.setItem('nativeSearch', event.submitter?.value ?? 'missing');
+  });
   planner.addEventListener('input', ({ target }) => actions.push([target.id, target.value]));
   planner.addEventListener('click', ({ target }) => {
     if (!target.matches('button')) return;

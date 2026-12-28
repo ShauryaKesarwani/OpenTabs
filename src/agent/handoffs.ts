@@ -1,6 +1,5 @@
 import { browser } from 'wxt/browser';
 import type { Continuation } from './continuation';
-import { openPanel } from '../browser/open-panel';
 
 // Serialize browser dispatch with destination events and one-shot claims. In particular,
 // onUpdated can fire before tabs.update resolves, and a new tab's ID is only known afterwards.
@@ -30,14 +29,6 @@ export function peek(tabId: number) {
   return items.get(tabId);
 }
 
-export async function reveal(tabId: number) {
-  const tab = await browser.tabs.get(tabId).catch(() => undefined);
-  const item = peek(tabId);
-  if (!item || item.expires <= Date.now() || !tab?.active || tab.incognito ||
-      tab.windowId !== item.windowId || tab.status !== 'complete' || (tab.url && tab.url !== item.url)) return;
-  await openPanel(tabId, undefined, item.url);
-}
-
 export async function replace(tabId: number, item?: Continuation) {
   if (item) items.set(tabId, item);
   else if (!items.delete(tabId)) return;
@@ -57,11 +48,15 @@ export function installHandoffs() {
     void ordered(async () => {
       const item = peek(id);
       if (!item) return;
-      if ((change.url && change.url !== item.url) || (change.status === 'loading' && !item.arriving)) {
+      if (item.arriving && change.url && change.url !== item.url && /^https?:\/\//.test(change.url)) {
+        const url = new URL(change.url);
+        if (url.username || url.password) return replace(id);
+        // Redirects lose auto-share. Only a fresh user decision can share the actual destination.
+        await replace(id, { ...item, url: url.href, auto: false, redirected: true, arriving: change.status !== 'complete' });
+      } else if ((change.url && change.url !== item.url) || (change.status === 'loading' && !item.arriving)) {
         await replace(id);
       } else if (change.status === 'complete' && item.arriving) {
         await replace(id, { ...item, arriving: false });
-        void reveal(id);
       }
     });
   });
