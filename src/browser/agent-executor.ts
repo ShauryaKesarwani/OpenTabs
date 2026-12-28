@@ -3,18 +3,32 @@ import { tabPage } from './tab-list';
 import type { Action } from '../agent/tools';
 import type { Progress } from '../protocol/agent';
 import type { PageAction } from '../protocol/page-tools';
+import { getDocumentFile, listDocuments } from '../documents';
+import { providerPermission } from '../settings/provider';
+
+export class TaskError extends Error {}
+export class StaleTarget extends TaskError {}
 
 export type Scope = { tabId: number; windowId: number; url: string; documentKey: string; documentId?: string };
 
 export function browserExecutor(scope: Scope, signal: AbortSignal) {
   const origin = new URL(scope.url).origin;
-  async function page(action: PageAction | { tool: 'describe'; id: string }) {
+  async function page(action: PageAction | { tool: 'describe'; id: string } |
+    { tool: 'prepare-file'; label: string } |
+    { type: 'attach-once'; ticket: string; index: number; name: string; mime: string; bytes: string }) {
     signal.throwIfAborted();
     const result: unknown = await browser.tabs.sendMessage(scope.tabId, {
       type: 'agent-page', documentKey: scope.documentKey, url: scope.url, action,
-    }, { frameId: 0, ...(scope.documentId ? { documentId: scope.documentId } : {}) });
+    }, { frameId: 0, ...(scope.documentId ? { documentId: scope.documentId } : {}) }).catch(() => undefined);
     signal.throwIfAborted();
-    if (!result || typeof result !== 'object' || 'error' in result) throw new Error('Page changed');
+    if (!result || typeof result !== 'object') throw new TaskError('Lost contact with the page. Check for changes before retrying.');
+    if ('stale' in result) throw new StaleTarget('The field changed. No action taken. Review the page and try again.');
+    if ('error' in result) {
+      if ('tool' in action && action.tool === 'prepare-file') {
+        throw new TaskError('Could not match one empty upload field. Choose it in Add files / Documents.');
+      }
+      throw new TaskError('The page operation could not be verified. Check the field before retrying.');
+    }
     return result;
   }
 
@@ -28,6 +42,17 @@ export function browserExecutor(scope: Scope, signal: AbortSignal) {
     if (action.tool === 'ask') return { kind: 'question', text: action.question, choices: action.choices };
     let text: string;
     let destination: string | undefined;
+    if (action.tool === 'attach') {
+      const target = await page({ tool: 'prepare-file', label: action.label });
+      if (!('ticket' in target) || typeof target.ticket !== 'string' || !('label' in target) ||
+          typeof target.label !== 'string') throw new TaskError('Choose a file field using Add files / Documents.');
+      const files = (await listDocuments()).filter(file => file.mode === 'copy').map(file => ({
+        id: file.id, label: `${file.name} · ${file.size} bytes · ${new Date(file.createdAt).toLocaleString()}`,
+      }));
+      if (!files.length) throw new TaskError('No saved copies. Open Add files / Documents to import or reselect a file.');
+      return { kind: 'attachment', choices: ['Decline'], attachment: { ticket: target.ticket, index: 0, files },
+        text: `${origin}\nAttach to: ${target.label}\nThis site can read or upload your file immediately.` };
+    }
     if (action.tool === 'click' || action.tool === 'type' || action.tool === 'select') {
       const target = await page({ tool: 'describe', id: action.id });
       if (!('label' in target) || typeof target.label !== 'string' || !target.label.trim()) throw new Error('Stale target');
@@ -52,11 +77,28 @@ export function browserExecutor(scope: Scope, signal: AbortSignal) {
       destination = url.href;
       text = `Switch to tab ${action.tabId} and pause?\n${destination}`;
     } else return;
-    if (destination) text += '\nKeep the goal locally for up to 2 minutes. Choose Resume on arrival.';
+    if (destination) {
+      const access = await browser.permissions.contains({ origins: [providerPermission(destination)] });
+      text += '\nKeep this chat locally for up to 2 minutes. ' +
+        (access ? 'Choose Resume on arrival.' : 'If the panel is hidden, open OpenTabs from the toolbar there and choose Resume.');
+    }
     return { kind: 'approval', text, choices: ['Allow once', 'Decline'], destination };
   }
 
   async function execute(action: Action, requested?: Progress['prompt'], answer?: string) {
+    if (action.tool === 'attach') {
+      const approval = requested?.attachment;
+      if (requested?.kind !== 'attachment' || !approval || !answer ||
+          !approval.files.some(file => file.id === answer)) throw new TaskError('Select a saved copy first.');
+      const file = await getDocumentFile(answer).catch(() => { throw new TaskError('Saved copy unavailable. Check Documents.'); });
+      const bytes = new Uint8Array(await file.arrayBuffer()).toBase64();
+      const result = await page({ type: 'attach-once', ticket: approval.ticket, index: approval.index,
+        name: file.name, mime: file.type, bytes });
+      if (!('attached' in result) || result.attached !== true) {
+        throw new TaskError('Could not verify attachment. Check the file field before trying again.');
+      }
+      return { attached: true };
+    }
     if (action.tool === 'switch_tab' || action.tool === 'navigate') await page({ tool: 'read' });
     // Recompute the approval at execution time. The model cannot supply the confirmation.
     const required = await prompt(action);

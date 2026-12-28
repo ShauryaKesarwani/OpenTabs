@@ -51,6 +51,10 @@ See [PROJECT_BRIEF.md](PROJECT_BRIEF.md) for scope and acceptance checks.
 - [x] Require one-time approval for editing, clicking, switching and navigating. Validate model arguments.
 - [ ] Expand hostile-page and permission-revocation tests. Verify native Firefox data grants.
 - [x] Continue approved navigation and tab switches using expiring, destination-bound handoffs, explicit Resume and fresh observations.
+- [x] Reopen the panel on permitted destinations and carry bounded conversation context across same-tab navigation, new tabs and switches. Verify with a Chromium mock provider.
+- [x] Tolerate unrelated DOM updates, reject changed targets and refresh a stale description once before approval. Test the Kolkata tool call on a dynamic fixture.
+- [x] Retry dropped History reads, isolate malformed entries and test session history in Firefox and Chromium.
+- [ ] Confirm History on the affected profile and exercise dynamic travel widgets on live sites.
 - [ ] Add pause/resume for interrupted in-page tasks. Reconcile uncertain effects with the page and user before continuing; never replay writes or reuse old approvals.
 - [x] Run a repeatable local benchmark for task completion, wrong actions, provider calls and latency (`scripts/benchmark.mjs`).
 - [ ] Benchmark live provider accuracy, cost and latency against the same fixtures before adding reasoning or hybrid routing. Compare indexed targeting with a second planning model only with separate destination consent.
@@ -77,6 +81,7 @@ See [PROJECT_BRIEF.md](PROJECT_BRIEF.md) for scope and acceptance checks.
 - [x] Offer local file references with an optional location hint. Use a browser handle where available; require reselection and identity verification if access is unavailable. A path alone is not a read grant.
 - [x] Extract PDF/TXT/Markdown locally. Retrieve up to three keyword-matched excerpts with filename and chunk references from individually shared documents. Verify deletion and revocation.
 - [x] Attach a selected document once to an explicitly reviewed destination and file field. Test on a local non-submitting fixture.
+- [x] Report occupancy without field values and offer a private saved-copy picker in chat with destination and field confirmation.
 - [ ] Test handle permission renewal, moved/renamed and duplicate files, version replacement, quota exhaustion, migration, backup/restore and large libraries in each browser. Add visible storage use and clear/export/import for the whole library.
 - [ ] Add optional local OCR for images and scanned PDFs, page numbers, document categories, sensitivity and expiry. Identify outdated résumés and transcripts before reuse.
 - [ ] Separate confirmed profile facts, preferences, learned suggestions, evidence documents, observations and task logs. Track source, timestamps, confidence, category, scope, sensitivity and correction/deletion history.

@@ -24,7 +24,7 @@ export function matches(item: Continuation, scope: Scope, provider: Provider, no
 // Carry the original request and reconciliation metadata, never old handles, approvals or page data.
 export function resumedContext(item: Continuation): Context {
   return {
-    browserMode: true, memories: [], messages: [{ role: 'user', content: item.goal }],
+    browserMode: true, memories: [], messages: item.messages,
     previousTools: item.previousTools,
     steps: [{ action: item.action, id: item.id, result: {
       arrived: true, resumedByUser: true, previouslyExecutedTools: item.previousTools,

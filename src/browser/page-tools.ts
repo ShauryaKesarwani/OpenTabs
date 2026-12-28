@@ -4,7 +4,14 @@ import { inspectTarget, readContext, type Target } from './page-context.ts';
 export function createPageTools() {
   const handles = new Map<string, Target>();
   let url = '';
-  const observer = new MutationObserver(invalidate);
+  function discardRemoved(records: MutationRecord[]) {
+    for (const record of records) for (const removed of record.removedNodes) {
+      for (const [id, target] of handles) {
+        if (removed.contains(target.element)) handles.delete(id);
+      }
+    }
+  }
+  const observer = new MutationObserver(discardRemoved);
 
   function invalidate() {
     observer.disconnect();
@@ -22,7 +29,7 @@ export function createPageTools() {
         invalidate();
         url = location.href;
         const snapshot = readContext(handles, action);
-        observer.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+        observer.observe(document, { subtree: true, childList: true });
         window.addEventListener('pagehide', invalidate);
         window.addEventListener('popstate', invalidate);
         window.addEventListener('hashchange', invalidate);
@@ -36,15 +43,18 @@ export function createPageTools() {
       }
 
       // Check pending mutations synchronously, including changes since approval.
-      if (url !== location.href || observer.takeRecords().length) invalidate();
+      if (url !== location.href) invalidate();
+      discardRemoved(observer.takeRecords());
       const previous = handles.get(action.id);
       const current = previous?.element.isConnected && inspectTarget(previous.element);
       if (!previous || !current || current.label !== previous.label || current.role !== previous.role ||
-          current.original !== previous.original) {
+          current.original !== previous.original || current.form !== previous.form ||
+          current.parent !== previous.parent || current.signature !== previous.signature) {
         invalidate();
-        return { error: 'Target unavailable or changed. Read the page again.' };
+        return { stale: true, error: 'Target unavailable or changed. Read the page again.' };
       }
-      if (action.tool === 'describe') return { label: current.label, options: current.options };
+      if (action.tool === 'describe') return { label: current.label,
+        ...(previous.role === 'select' && { options: previous.options }) };
 
       invalidate();
       if (action.tool === 'select' && current.role === 'select' && previous.role === 'select') {

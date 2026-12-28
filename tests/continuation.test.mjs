@@ -6,6 +6,8 @@ import { nextDecision } from '../src/agent/loop.ts';
 const scope = { tabId: 4, windowId: 2, url: 'https://example.test/path?q=1#view' };
 const provider = { baseUrl: 'https://provider.test/v1', model: 'mock' };
 const item = { ...scope, ...provider, expires: 100, goal: 'Fill the field',
+  messages: [{ role: 'user', content: 'Use Oslo' }, { role: 'assistant', content: 'OK' },
+    { role: 'user', content: 'Fill the field' }],
   previousTools: ['type'], action: { tool: 'switch_tab', tabId: 4 }, id: 'a' };
 
 test('a continuation is scoped to one exact tab, URL, provider and time window', () => {
@@ -19,7 +21,7 @@ test('a continuation is scoped to one exact tab, URL, provider and time window',
 
 test('arrival is a completed tool result, not a pending action; budget spans pages', async () => {
   const context = resumedContext({ ...item, previousTools: Array(11).fill('read') });
-  assert.deepEqual(context.messages, [{ role: 'user', content: item.goal }]);
+  assert.deepEqual(context.messages, item.messages);
   assert.equal(context.observation, undefined);
   assert.equal(context.steps[0].result.arrived, true);
   const decision = await nextDecision(context, async () => ({ action: item.action, id: 'b' }),

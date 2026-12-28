@@ -108,7 +108,7 @@ export function ChatPanel({ id, headingId, open, demo, close, view, openVersion 
       clearTimeout(timer);
       document.removeEventListener('visibilitychange', check);
     };
-  }, [open, provider, loadingProvider, pending]);
+  }, [open, provider, loadingProvider, pending, openVersion]);
 
   function stop() {
     const task = active.current;
@@ -137,7 +137,8 @@ export function ChatPanel({ id, headingId, open, demo, close, view, openVersion 
       if (reply.usage) setUsage(reply.usage);
       const messages: ChatMessage[] = [...task.history, { role: 'assistant', content: reply.text }];
       setMessages(messages);
-      if (provider) void historyRequest(provider, { id: chatId.current, messages, updated: Date.now() })
+      if (reply.transferred) chatId.current = newId();
+      else if (provider) void historyRequest(provider, { id: chatId.current, messages, updated: Date.now() })
         .then(reply => {
           if (reply?.error) setNotice(reply.error);
           else if (reply?.learned) setNotice('New local preferences to review in Settings → Memories.');
@@ -168,7 +169,7 @@ export function ChatPanel({ id, headingId, open, demo, close, view, openVersion 
     }
     if (!provider) return;
     if (choice === undefined && !browserMode &&
-        /\b(page|website|tabs?|browser|search|find|click|navigate|scroll|upload|attach|fill|open|inspect|read this)\b/i.test(content)) {
+        /(?:\b(page|website|tabs?|browser|search|find|click|navigate|scroll|upload|attach|fill|open|inspect|read this|resume|cv)\b|résumé)/i.test(content)) {
       setPermission(true);
       return;
     }
@@ -177,7 +178,7 @@ export function ChatPanel({ id, headingId, open, demo, close, view, openVersion 
     const taskId = newId();
     active.current = { taskId, history };
     setPending(true);
-    await run({ type: 'agent-start', documentKey, taskId, browserMode: choice ?? browserMode,
+    await run({ type: 'agent-start', documentKey, taskId, chatId: chatId.current, browserMode: choice ?? browserMode,
       baseUrl: provider.baseUrl, model: provider.model, messages: history });
   }
 
@@ -220,11 +221,13 @@ export function ChatPanel({ id, headingId, open, demo, close, view, openVersion 
         <div className="flex gap-2">
           <button type="button" className="chat-button" onClick={event => {
             if (!event.nativeEvent.isTrusted || active.current) return;
-            const { taskId, goal } = offer;
-            chatId.current = newId();
-            active.current = { taskId, history: [{ role: 'user', content: goal }] };
-            setMessages([]);
-            setBrowserMode(true);
+            const { taskId, chatId: conversation, messages: history } = offer;
+            chatId.current = conversation;
+            active.current = { taskId, history };
+            setMessages(history);
+            setDraft('');
+            setPermission(false);
+            setBrowserMode(false);
             setPending(true);
             setError('');
             setNotice('');

@@ -12,6 +12,7 @@ const webUrl = z.string().max(2048).refine((value) => {
 
 const tools = [
   ...pageAction.options,
+  z.strictObject({ tool: z.literal('attach'), label: z.string().trim().min(1).max(120) }),
   z.strictObject({ tool: z.literal('wait'), ms: z.int().min(100).max(5000) }),
   z.strictObject({ tool: z.literal('tabs'), query: z.string().max(100).optional(),
     offset: z.int().nonnegative().optional(), includeUnloaded: z.boolean().optional() }),

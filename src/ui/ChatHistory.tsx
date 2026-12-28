@@ -3,8 +3,11 @@ import { browser } from 'wxt/browser';
 import type { Chat } from '../agent/chats';
 import type { PublicProvider } from '../settings/provider';
 
-export function historyRequest({ baseUrl, model }: PublicProvider, change: Chat | string) {
-  return browser.runtime.sendMessage({ type: 'chat-history', baseUrl, model, change });
+export async function historyRequest({ baseUrl, model }: PublicProvider, change: Chat | string) {
+  const send = () => browser.runtime.sendMessage({ type: 'chat-history', baseUrl, model, change });
+  let reply = await send().catch(() => undefined);
+  if (!reply && change === 'list') reply = await send().catch(() => undefined);
+  return reply ?? { error: 'OpenTabs did not respond. Refresh this tab to reconnect after an extension update.' };
 }
 
 export function ChatHistory({ provider, reset, showHistory, consumed }: {
@@ -16,16 +19,17 @@ export function ChatHistory({ provider, reset, showHistory, consumed }: {
     if (showHistory) { consumed(); void load(); }
   }, [showHistory]);
   async function load(id?: string) {
+    setError('');
     try {
       const reply = await historyRequest(provider, id ?? 'list');
       if (reply?.error) return setError(reply.error);
       if (id) setChats(items => items?.filter(item => item.id !== id));
       else setChats(reply.chats);
-    } catch { setError('History unavailable. Reopen the assistant.'); }
+    } catch { setError('Could not connect to OpenTabs. Refresh this tab and try History again.'); }
   }
   return <div className="text-xs">
     <div className="flex gap-2">
-      <button className="chat-button" onClick={() => { setChats(undefined); reset(); }}>+ New chat</button>
+      <button className="chat-button" onClick={() => { setError(''); setChats(undefined); reset(); }}>+ New chat</button>
       <button className="chat-button" aria-expanded={!!chats}
         onClick={() => chats ? setChats(undefined) : void load()}>History</button>
     </div>

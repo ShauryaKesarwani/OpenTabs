@@ -5,7 +5,7 @@ const task = { taskId: z.uuid(), documentKey: z.uuid() };
 const provider = { baseUrl: z.string().max(2048), model: z.string().max(200) };
 export const agentRequest = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('agent-start'), ...task, browserMode: z.boolean(),
-    ...provider,
+    ...provider, chatId: z.uuid(),
     messages: z.array(z.strictObject({ role: z.enum(['user', 'assistant']), content: z.string().min(1).max(8000) }))
       .min(1).max(16).refine((items) => items.at(-1)?.role === 'user') }),
   z.strictObject({ type: z.literal('agent-next'), ...task, turn: z.uuid(), answer: z.string().max(1000).optional() }),
@@ -23,7 +23,8 @@ export type Progress = {
   turn: string;
   status: string;
   todos: string[];
-  prompt?: { kind: 'approval' | 'question'; text: string; choices: string[]; destination?: string };
+  prompt?: { kind: 'approval' | 'question' | 'attachment'; text: string; choices: string[]; destination?: string;
+    attachment?: { ticket: string; index: number; files: { id: string; label: string }[] } };
 };
-export type Offer = { taskId: string; goal: string; expires: number };
-export type AgentReply = Progress | { text: string; usage?: ContextUsage } | { error: string } | { offer: Offer | null };
+export type Offer = Pick<AgentStart, 'chatId' | 'messages'> & { taskId: string; goal: string; expires: number };
+export type AgentReply = Progress | { text: string; usage?: ContextUsage; transferred?: boolean } | { error: string } | { offer: Offer | null };

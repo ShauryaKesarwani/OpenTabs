@@ -10,7 +10,7 @@ import { FloatingAssistant } from '../../src/ui/FloatingAssistant';
 import { createDemoFeedback } from '../../src/ui/demo-feedback';
 import { installShortcut } from '../../src/ui/shortcut';
 import { createPageTools } from '../../src/browser/page-tools';
-import { handleAttachment } from '../../src/browser/attachment';
+import { handleAttachment, prepareAttachment } from '../../src/browser/attachment';
 import { documentKey } from '../../src/ui/agent-client';
 import styles from './style.css?inline';
 
@@ -88,6 +88,14 @@ export default defineContentScript({
       }
       if (sender.tab) return;
       if (message?.type === 'agent-page' && message.documentKey === documentKey && message.url === location.href) {
+        if (message.action?.tool === 'prepare-file' && typeof message.action.label === 'string') {
+          respond(prepareAttachment(message.action.label));
+          return;
+        }
+        if (message.action?.type === 'attach-once') {
+          respond(handleAttachment(message.action));
+          return;
+        }
         void pageTools(message.action).then(respond, () => respond({ error: 'Page tool failed.' }));
         return true;
       }
@@ -100,6 +108,7 @@ export default defineContentScript({
         if (result) respond(result);
         return;
       }
+      if ('destination' in message && message.destination && message.destination !== location.href) return;
       const next = 'view' in message && (message.view === 'new' || message.view === 'history') ? message.view : undefined;
       void open(next).then(() => respond(true), () => respond(false));
       return true;

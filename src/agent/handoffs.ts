@@ -1,5 +1,6 @@
 import { browser } from 'wxt/browser';
 import type { Continuation } from './continuation';
+import { openPanel } from '../browser/open-panel';
 
 // Serialize browser dispatch with destination events and one-shot claims. In particular,
 // onUpdated can fire before tabs.update resolves, and a new tab's ID is only known afterwards.
@@ -29,6 +30,14 @@ export function peek(tabId: number) {
   return items.get(tabId);
 }
 
+export async function reveal(tabId: number) {
+  const tab = await browser.tabs.get(tabId).catch(() => undefined);
+  const item = peek(tabId);
+  if (!item || item.expires <= Date.now() || !tab?.active || tab.incognito ||
+      tab.windowId !== item.windowId || tab.status !== 'complete' || (tab.url && tab.url !== item.url)) return;
+  await openPanel(tabId, undefined, item.url);
+}
+
 export async function replace(tabId: number, item?: Continuation) {
   if (item) items.set(tabId, item);
   else if (!items.delete(tabId)) return;
@@ -39,7 +48,7 @@ export function installHandoffs() {
   void ordered(async () => {
     const stored = (await browser.storage.session.get(key))[key] as Continuation[] | undefined;
     if (!stored) return;
-    for (const item of stored) items.set(item.tabId, item);
+    for (const item of stored) if (item.chatId && item.messages) items.set(item.tabId, item);
     await persist();
   });
   browser.tabs.onRemoved.addListener(id => void ordered(() => replace(id)));
@@ -52,6 +61,7 @@ export function installHandoffs() {
         await replace(id);
       } else if (change.status === 'complete' && item.arriving) {
         await replace(id, { ...item, arriving: false });
+        void reveal(id);
       }
     });
   });

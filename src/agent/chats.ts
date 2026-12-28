@@ -33,9 +33,16 @@ export function installChats() {
     }
     queue = queue.then(async () => {
       const settings = await getProviderSettings();
-      if (settings?.baseUrl !== data.baseUrl || settings.model !== data.model) throw Error();
+      if (settings?.baseUrl !== data.baseUrl || settings.model !== data.model) {
+        respond({ error: 'Provider changed. Close and reopen the panel to load its history.' });
+        return;
+      }
       const scope = JSON.stringify([data.baseUrl, data.model]);
-      const stored = z.array(storedChat).parse((await browser.storage.session.get(key))[key] ?? []);
+      const records = (await browser.storage.session.get(key))[key];
+      const stored = (Array.isArray(records) ? records : []).flatMap(record => {
+        const parsed = storedChat.safeParse(record);
+        return parsed.success ? [parsed.data] : [];
+      });
       const { change } = data;
       if (change === 'list') {
         respond({ chats: stored.filter(item => item.scope === scope).map(({ id, updated, messages }) => ({ id, updated, messages })) });
@@ -59,7 +66,7 @@ export function installChats() {
             cues.length = 0;
           }
         }
-        kept.unshift({ ...change, updated: Date.now(), scope, epoch, cues });
+        kept.unshift({ ...change, updated: Date.now(), scope, ...(epoch && { epoch }), cues });
       }
       await browser.storage.session.set({ [key]: kept.slice(0,12) });
       respond({ saved: true, learned });

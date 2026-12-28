@@ -146,7 +146,8 @@ async function measure(page, task) {
     if (name === 'navigate') {
       await control('button', 'Allow once');
       await page.waitForURL(`${origin}/arrival.html`, { timeout: budgetMs });
-      control = await openPanel(page);
+      await page.locator('opentabs-assistant').waitFor({ state: 'attached', timeout: budgetMs });
+      control = await panel(page);
       assert.equal(active.calls, 1, 'Destination shared before Resume');
       await control('button', 'Resume');
       continue;

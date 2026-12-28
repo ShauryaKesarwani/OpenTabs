@@ -3,9 +3,10 @@ import { defineBackground } from 'wxt/utils/define-background';
 import { handleProviderRequest } from '../src/providers/openai-compatible';
 import { installDemoTasks } from '../src/browser/demo-task';
 import { installAgent } from '../src/agent/controller';
+import { openPanel } from '../src/browser/open-panel';
 import { installChats } from '../src/agent/chats';
 import { openDocuments } from '../src/protocol/attachment';
-import { isAssistantRequest, openAssistantMessage } from '../src/protocol/assistant';
+import { isAssistantRequest } from '../src/protocol/assistant';
 import { isBackgroundCheckRequest, type BackgroundCheckReply } from '../src/protocol/background-check';
 
 const settingsMenuId = 'opentabs-settings';
@@ -14,19 +15,7 @@ async function openAssistant(view?: 'new' | 'history'): Promise<{ opened: boolea
   const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
   if (tab?.id === undefined) return { opened: false };
 
-  const tabId = tab.id;
-  async function openInTab() {
-    return await browser.tabs.sendMessage(tabId, { ...openAssistantMessage, view }, { frameId: 0 }) === true;
-  }
-
-  try {
-    const opened = await openInTab().catch(() => false);
-    if (opened) return { opened };
-    await browser.scripting.executeScript({ target: { tabId }, files: ['/content-scripts/assistant.js'] });
-    return { opened: await openInTab() };
-  } catch {
-    return { opened: false };
-  }
+  return openPanel(tab.id, view);
 }
 
 export default defineBackground(() => {

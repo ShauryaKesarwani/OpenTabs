@@ -15,8 +15,19 @@ export function TaskProgress({ progress, answer, stop }: {
       {progress.todos.map((item, index) => <li key={index}>{item}</li>)}
     </ol>}
     {prompt && <>
-      <strong>{prompt.kind === 'approval' ? 'Review browser action' : 'Question from model'}</strong>
+      <strong>{prompt.kind === 'question' ? 'Question from model' : 'Review browser action'}</strong>
       <p className="max-h-40 overflow-auto whitespace-pre-wrap wrap-anywhere" dir="ltr">{prompt.text}</p>
+      {prompt.attachment && <>
+        <label>Saved copy
+          <select className="block w-full rounded bg-slate-950 p-2" value={draft}
+            onChange={event => setDraft(event.target.value)}>
+            <option value="">Choose a saved file</option>
+            {prompt.attachment.files.map(file => <option key={file.id} value={file.id}>{file.label}</option>)}
+          </select>
+        </label>
+        <button className="chat-button" type="button" disabled={!draft}
+          onClick={event => { if (event.nativeEvent.isTrusted && draft) answer(draft); }}>Attach once</button>
+      </>}
       <div className="flex flex-wrap gap-2">
         {prompt.choices.map((choice, index) => <button type="button" className="chat-button" key={index}
           onClick={(event) => { if (event.nativeEvent.isTrusted) answer(choice); }}>{choice}</button>)}

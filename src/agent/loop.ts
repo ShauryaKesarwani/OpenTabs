@@ -30,11 +30,11 @@ export function systemPrompt(browserMode: boolean) {
 recentTabs is at most 10 loaded tabs. For other tabs use tabs(query, includeUnloaded, offset) to search this window by title or site, 20 per page. Include unloaded for all-tab searches. Use nextOffset; never infer total from one page.
 Use navigate for public web searches and requested sites. Inspect the actual controls and results. Ask about missing or ambiguous dates. Never claim success based on a URL alone.
 Use read(mode) selectively: viewport for mixed context, forms for fields, interactive for controls and links, text for visible prose, full for rendered document text, article for main content. Continue long text with nextOffset. Use select with an observed option index for native dropdowns.
-Visible uploads are file inputs. Mention their labels and direct the user to Add files / Documents → Attach once. Never claim the field is missing based on a partial snapshot.
+filled:true and occupiedUploads mean already populated. Preserve these unless explicitly asked to change them. Never invent placeholder values. For a requested file use attach(label) with an exact empty uploads label. This opens a private saved-copy picker; the user selects and confirms the file. You cannot see the library. Never claim no saved file exists. Attachment is not submission.
 If limited, wait or scroll then read again. Do not report an empty site: describe the viewport limitation. Use navigate for relevant observed links.
 Use read to refresh visible text and fields. The latest observation automatically refreshes after edits, clicks, scrolling and waits. Use only IDs in that observation.
 Use todos to publish remaining steps, ask for missing decisions with choices or an empty list.
-Type, select and click require confirmation. Controls in readOnly are informational; ask the user for help with them. Never attempt submissions, purchases, authentication, deletion or uploads.
+Type, select, attach and click require confirmation. Controls in readOnly are informational; ask the user for help with them. Never attempt submissions, purchases, authentication or deletion.
 Navigate and switch_tab pause for user resume. After arrival use the new observation, never repeat completed actions. Do not send private data through URLs. Stop when done or blocked.`
       : 'You have no browser access in this conversation. Suggest enabling browser tools when needed.',
   ].join('\n');

@@ -44,7 +44,7 @@ Common browser requests prompt for **Allow once** or **Chat only**. You can also
 
 **Settings → Memories → Learn preferences from chat** enables local, rule-based checks after each four completed turns of a conversation. Recognized preferences include concise replies, bullets, units and travel choices. An explicit preference or repeated signal produces a private note. No extra model call is made. Review, edit, delete or enable sharing per note. Private tabs and page content are excluded.
 
-Try “Read this page, ask what name to use, then fill Full name.” Check the proposed target and text before allowing an edit. **Stop** cancels remaining steps and keeps completed edits. After approved navigation or a tab switch, open the assistant on the destination and choose **Resume** within two minutes. Unplanned navigation still interrupts the task. See [agent scope and limitations](docs/agent.md).
+Try “Read this page, ask what name to use, then fill Full name.” Check the proposed target and text before allowing an edit. **Stop** cancels remaining steps and keeps completed edits. After approved navigation or a tab switch, the panel reopens on permitted destinations. Choose **Resume** within two minutes to continue the conversation and share the new page. If the panel is hidden, open OpenTabs from the toolbar on that tab. Unplanned navigation still interrupts the task. See [agent scope and limitations](docs/agent.md).
 
 Send `/remember I prefer morning flights` or `Remember that I prefer morning flights` to save locally without calling a model. **Settings → Memories** lets you edit, delete, export and opt individual notes into keyword-based retrieval for the configured chat provider. Private tabs cannot save or retrieve memories.
 
@@ -58,7 +58,7 @@ Choose **Add files / Documents** in the assistant or open **Settings → Documen
 
 **Share relevant text** lets the configured chat provider receive up to three matching passages with source names per query. Leave it off to keep the document out of chat. To use it, mention specific terms, e.g. “Use the university and graduation details in my résumé; ask me about anything missing.”
 
-To attach a file, open **Add files / Documents** from the destination page. Select an empty, visible, labeled file field and a saved file, check the site, then choose **Attach once**. This permission expires after five minutes. The site can upload the file on selection, before a form is submitted. OpenTabs never submits the form. Try the local fixture with test files first. [Storage details and limitations](docs/documents.md).
+Ask “Attach my saved résumé” with browser tools enabled. Choose a saved copy in chat, check the site and field, then choose **Attach once**. Text sharing is not required. For references or to choose a field manually, open **Add files / Documents** from the destination page. Select an empty, visible, labeled file field and a saved file. This request expires after five minutes. The site can upload the file on selection, before a form is submitted. OpenTabs never submits the form. Try the local fixture with test files first. [Storage details and limitations](docs/documents.md).
 
 ## Floating assistant test
 

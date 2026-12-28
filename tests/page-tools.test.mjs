@@ -33,6 +33,9 @@ async function exercise(createPageTools) {
   const preserved = input.value;
   const next = await read();
   const fresh = next.elements[0].id;
+  document.querySelector('h1').append('!');
+  await Promise.resolve();
+  document.querySelector('h1').textContent = 'Public';
   const typed = await type(fresh);
   const replay = await type(fresh);
   const click = id => run({ tool: 'click', id });
@@ -55,9 +58,15 @@ async function exercise(createPageTools) {
   const modes = [forms.text, forms.elements.map(item => item.role), selected.verified,
     document.querySelector('select').value, interactive.text, full.text, full.elements.length,
     article.text?.includes('Below viewport')];
+  const optionId = (await read()).elements[0].id;
+  document.querySelector('option').value = 'changed';
+  const option = await run({ tool: 'select', id: optionId, index: 0 });
+  const oldInput = (await read()).elements[1].id;
+  input.replaceWith(input.cloneNode());
+  const replaced = await type(oldInput);
   const scroll = await run({ tool: 'scroll', direction: 'down' });
   return { snapshot, description, preserved, typed, edits, clicks, clicked, scroll, modes,
-    rejected: [changed, replay, renamed, navigated].every(result => !!result.error),
+    rejected: [changed, replay, renamed, navigated, option, replaced].every(result => !!result.error),
     rotated: fresh !== field.id && fresh !== toggle.id };
 }
 
@@ -92,7 +101,7 @@ test('filtered snapshot, approvals, stale handles, verified edits and clicks', {
   const [{ id: first }, { id: second }] = result.snapshot.elements;
   assert.deepEqual(result, {
     snapshot: { text: 'Public', uploads: ['Résumé (local test only)'], elements: [
-      { id: first, role: 'textbox', label: 'Query' }, { id: second, role: 'button', label: 'Show more' },
+      { id: first, role: 'textbox', label: 'Query', filled: true }, { id: second, role: 'button', label: 'Show more' },
     ] },
     description: { label: 'Query' }, preserved: 'user edit', typed: { verified: true },
     edits: 1, clicks: 1, clicked: { dispatched: true }, scroll: { scrolled: true },
