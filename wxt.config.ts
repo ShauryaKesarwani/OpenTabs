@@ -31,7 +31,7 @@ export default defineConfig({
     description: 'A local-first browser assistant.',
     icons,
     action: { default_icon: icons },
-    permissions: ['activeTab', 'scripting', 'contextMenus', 'storage'],
+    permissions: ['activeTab', 'scripting', 'contextMenus', 'storage', 'alarms'],
     optional_permissions: ['tabs'],
     optional_host_permissions: ['https://*/*', 'http://*/*'],
     commands: {

@@ -12,6 +12,8 @@ import { installHandoffs, ordered, peek, replace } from './handoffs';
 import { follow } from '../browser/panel-session';
 import { openPanel } from '../browser/open-panel';
 import { recordChat } from './chats';
+import { trace } from './diagnostics';
+import { suspiciousPage } from './routine';
 
 type Pending = Extract<Decision, { action: unknown }> & Progress;
 type Task = {
@@ -25,12 +27,13 @@ type Task = {
   deadline: number;
   privateTab: boolean;
   stopped?: boolean;
-  refreshed?: boolean;
+  refreshes?: number;
   timeout?: ReturnType<typeof setTimeout>;
 };
 const tasks = new Map<number, Task>();
 
 function checkpoint(task: Task, state: string) {
+  trace('task.' + state, { task: task.start.taskId.slice(0, 8), tab: task.scope.tabId, step: completedSteps(task.context) });
   return save(task.scope.tabId, task.start.taskId, completedSteps(task.context), state);
 }
 
@@ -51,26 +54,27 @@ async function advance(task: Task, pending?: Pending, answer?: string): Promise<
   if (!settings || settings.baseUrl !== start.baseUrl || settings.model !== start.model) {
     throw new TaskError('Provider changed. Reopen the panel before continuing.');
   }
-  if (!pending && !task.privateTab && !task.refreshed) await recordChat(start, scope.tabId);
+  if (!pending && !task.privateTab && !task.refreshes) await recordChat(start, scope.tabId);
   if (start.browserMode && !(pending ? await canShareContext() : await ensureAccess('page', signal))) {
     await cancel(task, 'no permission');
     return { error: 'Page sharing was not granted. No further actions were taken.' };
   }
-  const executor = browserExecutor(scope, signal);
+  const executor = () => browserExecutor(scope, signal, task.privateTab ? '' : task.goal, suspiciousPage(context.observation));
+  const tools = executor();
   if (pending) {
     if ((pending.prompt?.kind === 'approval' && answer === 'Decline') ||
         (pending.prompt?.kind === 'attachment' && answer === 'Decline')) {
       await cancel(task, 'declined');
       return { text: 'Action declined. Task stopped.' };
     }
-    if (pending.prompt && !answer?.trim()) throw new Error('Missing answer');
+    if (pending.prompt && !pending.prompt.automatic && !answer?.trim()) throw new Error('Missing answer');
     const { action, id } = pending;
     await checkpoint(task, `before:${action.tool}`);
     signal.throwIfAborted();
     if (action.tool === 'navigate' || action.tool === 'switch_tab' || action.tool === 'search') {
       return ordered(async () => {
         if (action.tool === 'switch_tab' && tasks.has(action.tabId)) throw new Error('Destination busy');
-        const target = await executor.execute(action, pending.prompt, answer);
+        const target = await tools.execute(action, pending.prompt, answer);
         // The initiating document may already have unloaded. Only a successful browser
         // dispatch can create a handoff; never replay an uncertain navigation.
         if (!target || !('tabId' in target) || typeof target.tabId !== 'number' ||
@@ -78,7 +82,7 @@ async function advance(task: Task, pending?: Pending, answer?: string): Promise<
         if (!task.privateTab && (target.tabId === scope.tabId || !tasks.has(target.tabId))) {
           await follow(target.tabId, start.chatId);
           await replace(target.tabId, {
-            auto: answer === 'Allow & continue',
+            auto: pending.prompt?.automatic || answer === 'Allow & continue',
             tabId: target.tabId, url: target.url, windowId: scope.windowId,
             arriving: action.tool !== 'switch_tab', action, id, taskId: crypto.randomUUID(),
             previousTools: [...(context.previousTools ?? []), ...context.steps.map(step => step.action.tool)],
@@ -95,13 +99,13 @@ async function advance(task: Task, pending?: Pending, answer?: string): Promise<
           : 'Continued in the destination tab. If the panel is hidden, open OpenTabs from the toolbar.' };
       });
     }
-    const result = await executor.execute(action, pending.prompt, answer);
+    const result = await tools.execute(action, pending.prompt, answer);
     signal.throwIfAborted();
     if (['click', 'type', 'select', 'attach', 'scroll', 'wait', 'read'].includes(action.tool)) {
       // Keep one live snapshot, not a sequence of expired element handles.
       context.observation = action.tool === 'read'
         ? { origin: new URL(scope.url).origin, currentPage: result }
-        : await executor.observe();
+        : await tools.observe();
     }
     context.steps.push({ action, id, result: action.tool === 'read' ? { refreshed: true } : result });
     if (action.tool === 'todos') task.todos = action.items;
@@ -111,7 +115,7 @@ async function advance(task: Task, pending?: Pending, answer?: string): Promise<
     }
   } else {
     await checkpoint(task, 'started');
-    if (start.browserMode) context.observation = await executor.observe();
+    if (start.browserMode) context.observation = await tools.observe();
   }
   signal.throwIfAborted();
   await checkpoint(task, 'deciding');
@@ -119,7 +123,7 @@ async function advance(task: Task, pending?: Pending, answer?: string): Promise<
   const [current, memories, recentTabs] = await Promise.all([
     getProviderSettings(),
     task.privateTab ? [] : relevantMemories(task.goal),
-    start.browserMode && !task.privateTab ? executor.recentTabs() : undefined,
+    start.browserMode && !task.privateTab ? tools.recentTabs() : undefined,
   ]);
   context.recentTabs = recentTabs;
   context.memories = memories;
@@ -140,11 +144,11 @@ async function advance(task: Task, pending?: Pending, answer?: string): Promise<
   if (decision.action.tool === 'attach' && task.privateTab) throw new TaskError('Documents are disabled in private tabs.');
   let prompt: Progress['prompt'];
   try {
-    prompt = await executor.prompt(decision.action);
+    prompt = await executor().prompt(decision.action);
   } catch (error) {
     // Only refresh a failed description. Never retry an action after approval or dispatch.
-    if (!(error instanceof StaleTarget) || task.refreshed) throw error;
-    task.refreshed = true;
+    if (!(error instanceof StaleTarget) || (task.refreshes ?? 0) >= 2) throw error;
+    task.refreshes = (task.refreshes ?? 0) + 1;
     context.steps.push({ ...decision, result: { executed: false, reason: 'Target changed. Use fresh IDs.' } });
     return advance(task);
   }
@@ -152,12 +156,39 @@ async function advance(task: Task, pending?: Pending, answer?: string): Promise<
   const progress = { turn: crypto.randomUUID(), prompt, todos: task.todos, usage: context.usage,
     status: `Step ${completedSteps(context) + 1} · ${decision.action.tool}` };
   task.pending = { ...decision, ...progress };
-  await checkpoint(task, prompt ? 'awaiting user' : 'ready');
-  return progress;
+  trace('decision', { tab: scope.tabId, tool: decision.action.tool, automatic: !prompt || !!prompt.automatic });
+  await checkpoint(task, prompt && !prompt.automatic ? 'awaiting user' : 'ready');
+  return prompt?.automatic ? { ...progress, prompt: undefined } : progress;
 }
 
 async function runTurn(task: Task, pending?: Pending, answer?: string): Promise<AgentReply> {
-  const reply = await advance(task, pending, answer);
+  let reply: AgentReply;
+  // Let the worker, not panel renders or an open popup, drive uninterrupted steps.
+  while (true) {
+    task.abort.signal.throwIfAborted();
+    try {
+      reply = await advance(task, pending, answer);
+    } catch (error) {
+      // StaleTarget is emitted only before dispatch. Never replay an uncertain write.
+      if (!(error instanceof StaleTarget) || !pending || (task.refreshes ?? 0) >= 2 ||
+          !['click', 'search', 'type', 'select'].includes(pending.action.tool)) throw error;
+      task.refreshes = (task.refreshes ?? 0) + 1;
+      task.context.steps.push({ action: pending.action, id: pending.id,
+        result: { executed: false, reason: 'Target changed before execution. Use fresh field IDs.' } });
+      pending = undefined;
+      answer = undefined;
+      continue;
+    }
+    if (!('turn' in reply) || reply.prompt) break;
+    pending = task.pending;
+    if (!pending || pending.turn !== reply.turn) throw new Error('Step expired');
+    task.pending = undefined;
+    answer = undefined;
+    void browser.tabs.sendMessage(task.scope.tabId, {
+      type: 'agent-progress', documentKey: task.scope.documentKey, taskId: task.start.taskId,
+      status: reply.status, turn: reply.turn, todos: reply.todos,
+    }, { frameId: 0 }).catch(() => {});
+  }
   if (task.privateTab || !('text' in reply) || reply.transferred) return reply;
   const saved = await recordChat(task.start, task.scope.tabId, reply.text).catch(() => undefined);
   if (!saved) reply.notice = 'Could not save the reply in History.';
@@ -193,7 +224,20 @@ export function installAgent() {
     }
   });
   browser.tabs.onUpdated.addListener((id, change) => {
-    if (change.status === 'loading' || change.url) interrupt(id);
+    const task = tasks.get(id);
+    if (!task) return;
+    if (change.url && change.url !== task.scope.url) {
+      const before = new URL(task.scope.url);
+      const after = new URL(change.url);
+      if (before.origin === after.origin && before.pathname === after.pathname && before.search === after.search &&
+          change.status !== 'loading') {
+        task.scope.url = change.url;
+        trace('page.fragment', { tab: id });
+        return;
+      }
+      trace('page.route', { tab: id, reason: 'changed-during-task' });
+      interrupt(id);
+    } else if (change.status === 'loading') interrupt(id);
   });
   browser.tabs.onRemoved.addListener((id) => {
     interrupt(id);
@@ -213,7 +257,10 @@ export function installAgent() {
       return true;
     }
     const tabId = tab.id;
-    const scope = { tabId, windowId: tab.windowId, url: sender.url, documentId: sender.documentId,
+    if (!/^https?:\/\//.test(request.pageUrl) || !URL.canParse(request.pageUrl) ||
+        new URL(request.pageUrl).origin !== new URL(sender.url).origin) return;
+    if (request.pageUrl !== sender.url) trace('page.route', { tab: tabId, reason: 'sender-url-behind-document' });
+    const scope = { tabId, windowId: tab.windowId, url: request.pageUrl, documentId: sender.documentId,
       documentKey: request.documentKey };
     let task = tasks.get(tabId);
     let pending: Pending | undefined;
@@ -236,15 +283,18 @@ export function installAgent() {
             (destination.url && destination.url !== scope.url) ||
             !await canShareContext()) return unavailable;
         if (request.type === 'agent-offer') {
+          trace('handoff.offer', { tab: tabId, automatic: !!item.auto });
           const { taskId, goal, expires, messages, chatId, auto, redirected } = item;
           return { offer: { taskId, goal, expires, messages, chatId, auto, redirected } };
         }
         if (tasks.has(tabId) || item.expires <= Date.now()) return unavailable;
+        trace('handoff.resume', { tab: tabId, automatic: !!item.auto });
         resumed = begin({ ...request, type: 'agent-start', browserMode: true,
           chatId: item.chatId, messages: item.messages }, scope, false, item);
         await replace(tabId);
         return resumed;
       }).then(result => 'abort' in result ? runTurn(result) : result).then(respond, error => {
+        trace('task.resume', { tab: tabId, reason: error instanceof TaskError ? 'page-operation' : 'resume-failed' });
         if (resumed && tasks.get(tabId) === resumed) interrupt(tabId);
         respond({ error: error instanceof TaskError ? error.message : 'Resume interrupted. Check the page and provider settings.' });
       });
@@ -272,6 +322,9 @@ export function installAgent() {
     }
     const active = task;
     void recovered.then(() => runTurn(active, pending, request.type === 'agent-next' ? request.answer : undefined)).then(respond, error => {
+      trace('task.failed', { tab: tabId, tool: pending?.action.tool,
+        reason: active.abort.signal.aborted ? 'interrupted' : error instanceof StaleTarget ? 'stale' :
+          error instanceof TaskError ? 'page-operation' : error instanceof SyntaxError ? 'invalid-json' : 'unexpected-response' });
       if (tasks.get(tabId) === active) interrupt(tabId);
       respond({ error: error instanceof TaskError ? error.message : 'Task interrupted. Check the page, provider settings and tool support before retrying.' });
     });

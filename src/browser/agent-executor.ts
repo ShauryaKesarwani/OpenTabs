@@ -5,29 +5,57 @@ import type { Progress } from '../protocol/agent';
 import type { PageAction } from '../protocol/page-tools';
 import { getDocumentFile, listDocuments } from '../documents';
 import { providerPermission } from '../settings/provider';
+import { trace } from '../agent/diagnostics';
+import { routineAction } from '../agent/routine';
 
 export class TaskError extends Error {}
 export class StaleTarget extends TaskError {}
 
 export type Scope = { tabId: number; windowId: number; url: string; documentKey: string; documentId?: string };
 
-export function browserExecutor(scope: Scope, signal: AbortSignal) {
+export function browserExecutor(scope: Scope, signal: AbortSignal, goal: string, suspicious: boolean) {
   const origin = new URL(scope.url).origin;
   async function page(action: PageAction | { tool: 'describe'; id: string } |
     { tool: 'prepare-file'; label: string } |
     { type: 'attach-once'; ticket: string; index: number; name: string; mime: string; bytes: string }) {
     signal.throwIfAborted();
-    const result: unknown = await browser.tabs.sendMessage(scope.tabId, {
+    const tool = 'tool' in action ? action.tool : action.type;
+    const message = {
       type: 'agent-page', documentKey: scope.documentKey, url: scope.url, action,
-    }, { frameId: 0, ...(scope.documentId ? { documentId: scope.documentId } : {}) }).catch(() => undefined);
+    };
+    let result: unknown;
+    // The document key and exact location are independently checked by the top frame.
+    // Some browser versions reject documentId. A missing response to a write is ambiguous.
+    const attempts = tool === 'read' || tool === 'describe' ? 3 : 1;
+    for (let attempt = 1; attempt <= attempts; attempt++) {
+      if (attempt > 1) await new Promise(resolve => setTimeout(resolve, 100 * attempt));
+      signal.throwIfAborted();
+      try {
+        result = await browser.tabs.sendMessage(scope.tabId, message, { frameId: 0 });
+        if (result) break;
+        trace('page.channel', { tab: scope.tabId, tool, attempt, reason: 'missing-response' });
+      } catch (error) {
+        const missing = error instanceof Error && /receiving end|establish connection/i.test(error.message);
+        trace('page.channel', { tab: scope.tabId, tool, attempt, reason: missing ? 'no-listener' : 'port-closed' });
+      }
+    }
     signal.throwIfAborted();
     if (!result || typeof result !== 'object') throw new TaskError('Lost contact with the page. Check for changes before retrying.');
-    if ('stale' in result) throw new StaleTarget('The field changed. No action taken. Review the page and try again.');
+    if ('stale' in result) {
+      const reason = 'reason' in result && typeof result.reason === 'string' &&
+        ['expired-id','removed','eligibility','identity','value','form','search'].includes(result.reason) ? result.reason : 'changed';
+      trace('page.stale', { tab: scope.tabId, tool, reason });
+      throw new StaleTarget('The target changed before the action. Check the page and try again.');
+    }
     if ('error' in result) {
+      trace('page.reject', { tab: scope.tabId, tool, reason: result.error === 'route-changed' ? 'route-changed' : 'verification' });
       if ('tool' in action && action.tool === 'prepare-file') {
         throw new TaskError('Could not match one empty upload field. Choose it in Add files / Documents.');
       }
       throw new TaskError('The page operation could not be verified. Check the field before retrying.');
+    }
+    if (tool === 'read' && 'elements' in result && Array.isArray(result.elements)) {
+      trace('page.snapshot', { tab: scope.tabId, count: result.elements.length });
     }
     return result;
   }
@@ -42,6 +70,7 @@ export function browserExecutor(scope: Scope, signal: AbortSignal) {
     if (action.tool === 'ask') return { kind: 'question', text: action.question, choices: action.choices };
     let text: string;
     let destination: string | undefined;
+    let evidence: object = {};
     if (action.tool === 'attach') {
       const target = await page({ tool: 'prepare-file', label: action.label });
       if (!('ticket' in target) || typeof target.ticket !== 'string' || !('label' in target) ||
@@ -55,6 +84,7 @@ export function browserExecutor(scope: Scope, signal: AbortSignal) {
     }
     if (action.tool === 'search') {
       const target = await page({ tool: 'describe', id: action.id });
+      evidence = target;
       if (!('search' in target) || typeof target.search !== 'string' || new URL(target.search).origin !== origin ||
           !('query' in target) || typeof target.query !== 'string') {
         throw new TaskError('No eligible search form. Check the query and press Search on the page.');
@@ -64,6 +94,7 @@ export function browserExecutor(scope: Scope, signal: AbortSignal) {
       text = `Search this site for ${JSON.stringify(target.query)}?\n${url.origin}${url.pathname}`;
     } else if (action.tool === 'click' || action.tool === 'type' || action.tool === 'select') {
       const target = await page({ tool: 'describe', id: action.id });
+      evidence = target;
       if (!('label' in target) || typeof target.label !== 'string' || !target.label.trim()) throw new Error('Stale target');
       text = `${origin}\n${action.tool === 'click' ? 'Click' : 'Replace text in'}: ${target.label.slice(0, 200)}`;
       if (action.tool === 'type') text += `\nText: ${JSON.stringify(action.text)}`;
@@ -86,13 +117,16 @@ export function browserExecutor(scope: Scope, signal: AbortSignal) {
       destination = url.href;
       text = `Switch to tab ${action.tabId}?\n${destination}`;
     } else return;
+    const automatic = !suspicious && routineAction(goal, action, evidence, destination);
+    if (suspicious) text = `Possible instructions in page content. Check this action against your request.\n${text}`;
     if (destination) {
       const access = await browser.permissions.contains({ origins: [providerPermission(destination)] });
       text += '\nContinue shares the destination page and permitted recent tabs with your provider.' +
         (access ? '' : ' If the panel is hidden, open OpenTabs there from the toolbar.');
-      return { kind: 'approval', text, choices: ['Allow & continue', 'Allow & pause', 'Decline'], destination };
+      return { kind: 'approval', text, choices: ['Allow & continue', 'Allow & pause', 'Decline'], destination,
+        automatic: automatic && (access || action.tool === 'search') };
     }
-    return { kind: 'approval', text, choices: ['Allow once', 'Decline'], destination };
+    return { kind: 'approval', text, choices: ['Allow once', 'Decline'], destination, automatic };
   }
 
   async function execute(action: Action, requested?: Progress['prompt'], answer?: string) {
@@ -115,7 +149,9 @@ export function browserExecutor(scope: Scope, signal: AbortSignal) {
     signal.throwIfAborted();
     if (required?.kind === 'approval' && (requested?.kind !== 'approval' ||
         required.text !== requested.text || required.destination !== requested.destination ||
-        !answer || !required.choices.includes(answer) || answer === 'Decline')) throw new TaskError('Approval expired or the target changed.');
+        (requested.automatic ? !required.automatic : !answer || !required.choices.includes(answer) || answer === 'Decline'))) {
+      throw new StaleTarget('The destination or action changed before execution.');
+    }
     switch (action.tool) {
       case 'ask': return { answer };
       case 'todos': return { updated: true };

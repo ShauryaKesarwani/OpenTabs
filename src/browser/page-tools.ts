@@ -3,7 +3,30 @@ import { inspectTarget, readContext, type Target } from './page-context.ts';
 
 export function createPageTools() {
   const handles = new Map<string, Target>();
-  let typedSearch: { field: HTMLInputElement | HTMLTextAreaElement; query: string } | undefined;
+  type Textbox = Extract<Target, { role: 'textbox' }>;
+  let typedSearch: { target: Textbox; query: string; url: string } | undefined;
+
+  // Controlled widgets sometimes remount their input during the input event.
+  // Recover only the query provenance, never an old handle or approval.
+  function reconcileSearch() {
+    if (!typedSearch) return;
+    const { target, query, url } = typedSearch;
+    if (location.href !== url || !target.form?.isConnected) {
+      typedSearch = undefined;
+      return;
+    }
+    if (target.element.isConnected) {
+      if (target.element.value !== query) typedSearch = undefined;
+      return;
+    }
+    const replacement = target.form.elements.namedItem(target.element.name);
+    const fresh = replacement instanceof Element && inspectTarget(replacement);
+    if (fresh && fresh.role === 'textbox' && fresh.search && fresh.original === query &&
+        fresh.form === target.form && fresh.parent === target.parent && fresh.label === target.label &&
+        fresh.signature === target.signature && fresh.search.button === target.search?.button) {
+      typedSearch.target = fresh;
+    } else typedSearch = undefined;
+  }
   let url = '';
   function discardRemoved(records: MutationRecord[]) {
     for (const record of records) for (const removed of record.removedNodes) {
@@ -29,6 +52,7 @@ export function createPageTools() {
       if (action.tool === 'read') {
         invalidate();
         url = location.href;
+        reconcileSearch();
         const snapshot = readContext(handles, action);
         observer.observe(document, { subtree: true, childList: true });
         window.addEventListener('pagehide', invalidate);
@@ -52,11 +76,19 @@ export function createPageTools() {
           current.original !== previous.original || current.form !== previous.form ||
           current.parent !== previous.parent || current.signature !== previous.signature) {
         invalidate();
-        return { stale: true, error: 'Target unavailable or changed. Read the page again.' };
+        const reason = !previous ? 'expired-id' : !previous.element.isConnected ? 'removed' : !current ? 'eligibility'
+          : current.original !== previous.original ? 'value' : current.form !== previous.form ? 'form' : 'identity';
+        return { stale: true, reason, error: 'Target unavailable or changed. Read the page again.' };
+      }
+      if (current.role === 'textbox' && previous.role === 'textbox' &&
+          (current.search?.destination !== previous.search?.destination || current.search?.button !== previous.search?.button)) {
+        invalidate();
+        return { stale: true, reason: 'search', error: 'Search changed.' };
       }
       if (action.tool === 'describe') return { label: current.label,
+        ...(current.role === 'textbox' && current.search && { searchBox: true, filled: !!current.original }),
         ...(current.role === 'textbox' && current.search && current.original.trim() &&
-          typedSearch?.field === current.element && typedSearch.query === current.original && {
+          typedSearch?.target.element === current.element && typedSearch.query === current.original && {
           search: current.search.destination, query: current.original,
         }),
         ...(previous.role === 'select' && { options: previous.options }) };
@@ -64,9 +96,9 @@ export function createPageTools() {
       invalidate();
       if (action.tool === 'search' && current.role === 'textbox' && previous.role === 'textbox') {
         const search = current.search;
-        if (!search || typedSearch?.field !== current.element || typedSearch.query !== current.original ||
+        if (!search || typedSearch?.target.element !== current.element || typedSearch.query !== current.original ||
             !current.original.trim() || search.destination !== previous.search?.destination ||
-            search.button !== previous.search.button) return { error: 'Search changed.' };
+            search.button !== previous.search.button) return { stale: true, reason: 'search', error: 'Search changed.' };
         typedSearch = undefined;
         HTMLFormElement.prototype.requestSubmit.call(search.form, search.button);
         return { dispatched: true };
@@ -99,12 +131,14 @@ export function createPageTools() {
           probe.value = action.text;
           if (!probe.value) return { error: 'Use a valid YYYY-MM-DD date.' };
         }
-        field.value = action.text;
-        field.dispatchEvent(new Event('input', { bubbles: true }));
+        // Use the native setter so controlled inputs see the change through their input handler.
+        const prototype = field instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
+        Object.getOwnPropertyDescriptor(prototype, 'value')!.set!.call(field, action.text);
+        field.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true, inputType: 'insertReplacementText', data: action.text }));
         if (field.type === 'date') field.dispatchEvent(new Event('change', { bubbles: true }));
-        typedSearch = current.search && field.isConnected && field.value === action.text
-          ? { field, query: action.text } : undefined;
-        return field.isConnected && location.href === url && field.value === action.text
+        typedSearch = current.search ? { target: current, query: action.text, url } : undefined;
+        reconcileSearch();
+        return typedSearch || (field.isConnected && location.href === url && field.value === action.text)
           ? { verified: true, ...(current.search && { searchReady: true }) }
           : { error: 'Could not verify the edit. Read the page again.' };
       }

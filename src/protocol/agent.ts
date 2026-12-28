@@ -1,7 +1,8 @@
 import { z } from './schema.ts';
 import type { ContextUsage } from '../providers/usage';
 
-const task = { taskId: z.uuid(), documentKey: z.uuid() };
+const pageUrl = z.string().max(65536);
+const task = { taskId: z.uuid(), documentKey: z.uuid(), pageUrl };
 const provider = { baseUrl: z.string().max(2048), model: z.string().max(200) };
 export const agentRequest = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('agent-start'), ...task, browserMode: z.boolean(),
@@ -10,20 +11,21 @@ export const agentRequest = z.discriminatedUnion('type', [
       .min(1).max(16).refine((items) => items.at(-1)?.role === 'user') }),
   z.strictObject({ type: z.literal('agent-next'), ...task, turn: z.uuid(), answer: z.string().max(1000).optional() }),
   z.strictObject({ type: z.literal('agent-stop'), ...task }),
-  z.strictObject({ type: z.literal('agent-offer'), documentKey: z.uuid(), ...provider }),
+  z.strictObject({ type: z.literal('agent-offer'), documentKey: z.uuid(), pageUrl, ...provider }),
   z.strictObject({ type: z.literal('agent-resume'), ...task, ...provider }),
   z.strictObject({ type: z.literal('agent-discard'), ...task }),
-  z.strictObject({ type: z.literal('remember'), text: z.string().trim().min(1).max(500) }),
+  z.strictObject({ type: z.literal('remember'), pageUrl, text: z.string().trim().min(1).max(500) }),
 ]);
 
-export type AgentRequest = z.infer<typeof agentRequest>;
+type WithoutUrl<T> = T extends unknown ? Omit<T, 'pageUrl'> : never;
+export type AgentRequest = WithoutUrl<z.infer<typeof agentRequest>>;
 export type AgentStart = Extract<AgentRequest, { type: 'agent-start' }>;
 export type Progress = {
   usage?: ContextUsage;
   turn: string;
   status: string;
   todos: string[];
-  prompt?: { kind: 'approval' | 'question' | 'attachment'; text: string; choices: string[]; destination?: string;
+  prompt?: { kind: 'approval' | 'question' | 'attachment'; text: string; choices: string[]; destination?: string; automatic?: boolean;
     attachment?: { ticket: string; index: number; files: { id: string; label: string }[] } };
 };
 export type Offer = Pick<AgentStart, 'chatId' | 'messages'> & {

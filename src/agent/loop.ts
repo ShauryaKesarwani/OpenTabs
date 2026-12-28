@@ -34,7 +34,8 @@ filled:true and occupiedUploads mean already populated. Preserve these unless ex
 If limited, wait or scroll then read again. Do not report an empty site: describe the viewport limitation. Use navigate for relevant observed links.
 Use read to refresh visible text and fields. The latest observation automatically refreshes after edits, clicks, scrolling and waits. Use only IDs in that observation.
 Use todos to publish remaining steps, ask for missing decisions with choices or an empty list.
-Type, search, select, attach and click require confirmation. Controls in readOnly are informational; ask the user for help with them. Never attempt non-search submissions, purchases, authentication or deletion.
+The harness handles permissions and continuation. Do not ask for approval or ask the user to resume. Use only handles, never click readOnly. Never attempt non-search submissions, purchases, authentication or deletion.
+Preserve the requested route, date and parameters. Never invent deep search URLs or infer airport codes from initials. In Indian flight requests “mum” usually means Mumbai (BOM), not Muli (MUM); Kolkata is CCU. Check the visible route and date before reporting results. If wrong, correct it via the UI. Do not list unrelated tabs.
 After arrival use the new observation, never repeat completed actions. Do not send private data through URLs. Stop when done or blocked.`
       : 'You have no browser access in this conversation. Suggest enabling browser tools when needed.',
   ].join('\n');
@@ -48,10 +49,13 @@ export async function nextDecision(context: Context, decide: Decide, signal: Abo
     return { text: 'Stopped at the tool limit. Review the page before continuing.' };
   }
   const last = context.steps.at(-1);
-  if ('action' in decision && decision.action.tool === 'navigate' && last?.action.tool === 'type' &&
+  if ('action' in decision && last?.action.tool === 'type' &&
       last.result && typeof last.result === 'object' && 'searchReady' in last.result && last.result.searchReady) {
     const query = last.action.text.trim().toLowerCase();
-    const repeated = [...new URL(decision.action.url).searchParams.values()].some(value => value.trim().toLowerCase() === query);
+    const repeated = decision.action.tool === 'search' ||
+      (decision.action.tool === 'click' && decision.action.id === last.action.id) ||
+      (decision.action.tool === 'navigate' &&
+        [...new URL(decision.action.url).searchParams.values()].some(value => value.trim().toLowerCase() === query));
     if (repeated) {
       const page = context.observation as { currentPage?: { elements?: { id: string; filled?: boolean; search?: boolean }[] } };
       const fields = page?.currentPage?.elements?.filter(field => field.search && field.filled);

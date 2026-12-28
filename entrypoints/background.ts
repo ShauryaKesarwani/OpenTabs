@@ -7,6 +7,7 @@ import { openPanel } from '../src/browser/open-panel';
 import { installPanelSession } from '../src/browser/panel-session';
 import { installSiteAccess, webAccess } from '../src/settings/site-access';
 import { installChats } from '../src/agent/chats';
+import { installReminders } from '../src/agent/reminders';
 import { openDocuments } from '../src/protocol/attachment';
 import { isAssistantRequest } from '../src/protocol/assistant';
 import { isBackgroundCheckRequest, type BackgroundCheckReply } from '../src/protocol/background-check';
@@ -24,6 +25,7 @@ export default defineBackground(() => {
   installDemoTasks();
   installAgent();
   installChats();
+  installReminders();
   installPanelSession();
   installSiteAccess();
   browser.runtime.onInstalled.addListener(() => {
@@ -50,6 +52,11 @@ export default defineBackground(() => {
     }
 
     if (sender.tab?.id === undefined || sender.frameId !== 0 || !sender.url) return;
+    if (message && typeof message === 'object' && 'type' in message && message.type === 'assistant-settings' &&
+        /^https?:\/\//.test(sender.url)) {
+      void browser.runtime.openOptionsPage().then(() => respond(true), () => respond(false));
+      return true;
+    }
     if (message && typeof message === 'object' && 'type' in message && message.type === 'shortcut-open' &&
         sender.tab.active && /^https?:\/\//.test(sender.url)) {
       const { id } = sender.tab;

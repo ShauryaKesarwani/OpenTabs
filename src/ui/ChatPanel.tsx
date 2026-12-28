@@ -48,17 +48,47 @@ export function ChatPanel({ id, headingId, open, demo, close, view, openVersion 
     setOffer(null);
   }
   const [draft, setDraft] = useState('');
+  const [listening, setListening] = useState(false);
+  const editor = useRef<HTMLTextAreaElement>(null);
   const [pending, setPending] = useState(false);
   const [browserMode, setBrowserMode] = useState(true);
   const [progress, setProgress] = useState<Progress>();
   const [offer, setOffer] = useState<Offer | null>(null);
   const active = useRef<{ taskId: string; history: ChatMessage[] } | undefined>(undefined);
+  useEffect(() => {
+    const update: Parameters<typeof browser.runtime.onMessage.addListener>[0] = (message, sender) => {
+      if (sender.id !== browser.runtime.id || sender.tab || message?.type !== 'agent-progress' ||
+          message.documentKey !== documentKey || message.taskId !== active.current?.taskId ||
+          typeof message.status !== 'string' || typeof message.turn !== 'string' || !Array.isArray(message.todos)) return;
+      setProgress(previous => previous?.prompt ? previous :
+        { status: message.status, turn: message.turn, todos: message.todos });
+    };
+    browser.runtime.onMessage.addListener(update);
+    return () => browser.runtime.onMessage.removeListener(update);
+  }, []);
   const memory = /^(?:\/remember|remember(?: that)?)\s+(.+)$/is.exec(draft.trim())?.[1];
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [reminder, setReminder] = useState('');
+  useEffect(() => {
+    if (!open) return;
+    const check = () => {
+      void browser.runtime.sendMessage({ type: 'reminder-notice', dismiss: false })
+        .then(text => setReminder(typeof text === 'string' ? text : '')).catch(() => {});
+    };
+    check();
+    const refresh = (changes: Record<string, unknown>) => { if ('reminderNotice' in changes) check(); };
+    browser.storage.local.onChanged.addListener(refresh);
+    return () => browser.storage.local.onChanged.removeListener(refresh);
+  }, [open, openVersion]);
   const latestReply = messages.at(-1);
   const lastRequest = messages.at(-2);
   const [showHistory, setShowHistory] = useState(false);
+  useEffect(() => {
+    if (open && !loadingProvider && !pending && view !== 'history' && !listening) {
+      editor.current?.focus({ preventScroll: true });
+    }
+  }, [open, loadingProvider, openVersion, listening]);
   useEffect(() => {
     if (active.current) return;
     if (view === 'new') reset();
@@ -151,12 +181,11 @@ export function ChatPanel({ id, headingId, open, demo, close, view, openVersion 
   async function run(request: AgentRequest) {
     const task = active.current;
     if (!task) return;
-    let reply = await agentMessage(request);
-    while (active.current === task && 'turn' in reply) {
+    const reply = await agentMessage(request);
+    if (active.current === task && 'turn' in reply) {
       if (reply.usage) setUsage(reply.usage);
       setProgress(reply);
-      if (reply.prompt) return;
-      reply = await agentMessage({ type: 'agent-next', documentKey, taskId: task.taskId, turn: reply.turn });
+      return;
     }
     if (active.current !== task) return;
     active.current = undefined;
@@ -174,12 +203,12 @@ export function ChatPanel({ id, headingId, open, demo, close, view, openVersion 
     setPending(false);
   }
 
-  async function send() {
-    const content = draft.trim();
+  async function send(voice?: string) {
+    const content = (voice ?? draft).trim();
     if (!content || pending || active.current) return;
     setError('');
     setNotice('');
-    if (memory) {
+    if (!voice && memory) {
       if (memory.length > 500) return setError('Keep saved memories to 500 characters or fewer.');
       setPending(true);
       const result = await agentMessage({ type: 'remember', text: memory });
@@ -200,24 +229,38 @@ export function ChatPanel({ id, headingId, open, demo, close, view, openVersion 
   }
 
   return (
-    <section id={id} aria-labelledby={headingId} hidden={!open}
+    <section id={id} aria-labelledby={headingId} hidden={!open} data-listening={listening} data-working={pending}
       className={`chat-panel ${demo ? 'demo-chat-panel' : ''} grid gap-3 rounded-2xl border border-slate-600 bg-slate-900 p-4 text-slate-100 shadow-xl`}>
       <header className="flex items-center justify-between gap-2">
         <h2 id={headingId} className="text-base font-semibold">OpenTabs</h2>
-        <button type="button" className="chat-button" onClick={close}>Close</button>
+        <div className="flex gap-2">
+          <button type="button" className="chat-button" onClick={event => {
+            if (event.nativeEvent.isTrusted) void browser.runtime.sendMessage({ type: 'assistant-settings' });
+          }}>Settings</button>
+          <button type="button" className="chat-button" onClick={close}>Close</button>
+        </div>
       </header>
+      {reminder && !pending && <div role="status" className="flex items-center justify-between gap-2 text-sm">
+        <span className="wrap-anywhere">{reminder}</span>
+        <button className="chat-button" onClick={() => {
+          setReminder('');
+          void browser.runtime.sendMessage({ type: 'reminder-notice', dismiss: true });
+        }}>Dismiss</button>
+      </div>}
       {demo && <DemoFormControl />}
       {provider && open && !pending && !loadingProvider && <ChatHistory key={openVersion} provider={provider}
         reset={reset} showHistory={showHistory} consumed={() => setShowHistory(false)} />}
       {loadingProvider ? <p role="status">Loading settings…</p> : provider
-        ? <div className="grid gap-1 text-xs text-slate-300">
+        ? <details className="text-xs text-slate-300">
+          <summary className="cursor-pointer">{provider.model} · {new URL(provider.baseUrl).hostname}</summary>
           <p className="break-all">Provider: {provider.baseUrl} · {provider.model}</p>
           <ModelBadges compact url={provider.baseUrl} model={provider.chatMetadata ?? { id: provider.model }} />
           <ContextMeter provider={provider} usage={usage} />
           <p className="break-all">Speech models · STT: {provider.stt.model || 'Off'} · TTS: {provider.tts.model || 'Off'}</p>
-        </div>
+        </details>
         : <p>Open Settings from the OpenTabs toolbar menu to connect a provider.</p>}
-      {messages.length > 0 && <ol role="log" aria-label="Chat messages" className="grid max-h-56 gap-2 overflow-auto">
+      {messages.length > 0 && <ol role="log" aria-label="Chat messages" className="grid max-h-56 gap-2 overflow-auto"
+        ref={node => { if (node) node.scrollTop = node.scrollHeight; }}>
         {messages.map((message, index) => <li key={index} className="rounded-lg bg-slate-800 p-2">
           <p className="text-xs font-semibold text-blue-200">{message.role === 'user' ? 'You' : 'Assistant'}</p>
           <p className="whitespace-pre-wrap wrap-anywhere">{message.content}</p>
@@ -234,7 +277,7 @@ export function ChatPanel({ id, headingId, open, demo, close, view, openVersion 
       {offer && provider && !pending && <div className="grid gap-2 rounded-lg bg-slate-800 p-3">
         <strong>{offer.redirected ? `Destination changed. Continue on ${location.origin}?` : 'Continue on this page?'}</strong>
         <p className="max-h-24 overflow-auto wrap-anywhere">{offer.goal}</p>
-        <p className="text-xs">Resume shares this page, fields and up to 10 permitted recent tabs with the provider above. Actions need fresh approval.</p>
+        <p className="text-xs">Resume shares this page and up to 10 permitted recent tabs with the provider above.</p>
         <div className="flex gap-2">
           <button type="button" className="chat-button" onClick={event => {
             if (!event.nativeEvent.isTrusted || active.current) return;
@@ -272,7 +315,7 @@ export function ChatPanel({ id, headingId, open, demo, close, view, openVersion 
       }}>
         <label htmlFor={`${id}-draft`}>Message</label>
         {notice && <p role="status" className="text-emerald-300">{notice}</p>}
-        <textarea id={`${id}-draft`} value={draft} rows={3} maxLength={maxMessageLength} disabled={pending}
+        <textarea ref={editor} id={`${id}-draft`} value={draft} rows={2} maxLength={maxMessageLength} disabled={pending}
           placeholder="Message or /remember a fact"
           onKeyDown={(event) => {
             if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.nativeEvent.isTrusted) {
@@ -288,6 +331,16 @@ export function ChatPanel({ id, headingId, open, demo, close, view, openVersion 
       </form>
       {open && <DocumentButton />}
       {open && <MicrophoneInput key={JSON.stringify(provider?.stt)} provider={loadingProvider ? null : provider?.stt ?? null}
+        onRecording={setListening}
+        mode={browserMode ? 'Send with page' : 'Chat only'}
+        onSend={text => {
+          if (active.current || draft.trim() || !provider || text.length > maxMessageLength) {
+            setDraft(previous => [previous, text].filter(Boolean).join(' ').slice(0, maxMessageLength));
+          } else {
+            setDraft(text);
+            void send(text);
+          }
+        }}
         disabled={pending}
         onText={(text) => setDraft((previous) => [previous, text].filter(Boolean).join(' ').slice(0, maxMessageLength))} />}
     </section>

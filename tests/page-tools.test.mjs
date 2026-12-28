@@ -79,12 +79,21 @@ async function exercise(createPageTools) {
   form.action = 'https://other.invalid/search';
   blocked.push((await search()).search);
   form.action = location.href.split('#')[0];
+  form.querySelector('input').addEventListener('input', event => {
+    event.target.replaceWith(event.target.cloneNode());
+  });
+  const edit = await run({ tool: 'type', id: (await search()).id, text: 'Mumbai' });
+  const refreshed = await search();
+  const recovered = await run({ tool: 'describe', id: refreshed.id });
+  form.insertAdjacentHTML('beforeend', '<input type="hidden" name="redirect" value="changed">');
+  const drift = await run({ tool: 'describe', id: refreshed.id });
   form.insertAdjacentHTML('beforeend', '<input type="file" name="resume">');
   blocked.push((await search()).search);
   form.remove();
   const scroll = await run({ tool: 'scroll', direction: 'down' });
   return { snapshot, description, preserved, typed, edits, clicks, clicked, scroll, modes,
     guarded: !!initial.search && !!staleSearch.error && blocked.every(flag => !flag),
+    remount: [edit.searchReady, recovered.query, drift.stale],
     rejected: [changed, replay, renamed, navigated, option, replaced].every(result => !!result.error),
     rotated: fresh !== field.id && fresh !== toggle.id };
 }
@@ -125,6 +134,6 @@ test('filtered snapshot, approvals, stale handles, verified edits and clicks', {
     description: { label: 'Query' }, preserved: 'user edit', typed: { verified: true },
     edits: 1, clicks: 1, clicked: { dispatched: true }, scroll: { scrolled: true },
     modes: ['', ['select','textbox'], true, 'West', '', 'Below viewport Public', 0, true],
-    rejected: true, rotated: true, guarded: true,
+    rejected: true, rotated: true, guarded: true, remount: [true, 'Mumbai', true],
   });
 });

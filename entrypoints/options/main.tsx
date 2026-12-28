@@ -5,6 +5,8 @@ import { ProviderSettingsForm } from './ProviderSettingsForm';
 import { MemorySettings } from './MemorySettings';
 import { DocumentSettings } from './DocumentSettings';
 import { Grant } from './Grant';
+import { Permissions } from '../popup/Permissions';
+import { Reminders } from './Reminders';
 import './style.css';
 
 function Settings() {
@@ -59,6 +61,8 @@ function Settings() {
         <div id="memories"><MemorySettings /></div>
         <section id="general">
           <h2>General</h2>
+          <Permissions />
+          <Reminders />
           <label className="visibility-setting">
             <input type="checkbox" checked={visible === true} disabled={visible === null || saving}
               onChange={(event) => void save(event.currentTarget.checked)} />

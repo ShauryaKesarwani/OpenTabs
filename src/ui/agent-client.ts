@@ -1,5 +1,6 @@
 import { browser } from 'wxt/browser';
 import type { AgentReply, AgentRequest } from '../protocol/agent';
+import { trace } from '../agent/diagnostics';
 
 // Ordinary HTTP tabs do not always expose randomUUID in the isolated world.
 export function newId() {
@@ -13,7 +14,7 @@ export const documentKey = newId();
 
 export async function agentMessage(request: AgentRequest): Promise<AgentReply> {
   try {
-    const response = await browser.runtime.sendMessage(request);
+    const response = await browser.runtime.sendMessage({ ...request, pageUrl: location.href });
     if (response && typeof response === 'object' &&
         ('turn' in response || 'text' in response || 'error' in response || 'offer' in response)) {
       return response;
@@ -21,5 +22,6 @@ export async function agentMessage(request: AgentRequest): Promise<AgentReply> {
   } catch {
     // Navigation and worker suspension can close the response channel.
   }
+  trace('panel.channel', { reason: 'no-reply', tool: request.type });
   return { error: 'Task interrupted. Review the page before retrying.' };
 }

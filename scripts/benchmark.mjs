@@ -26,7 +26,7 @@ const tasks = [
     steps: [['navigate'], edit, ['click', 'Preview']], calls: 4, reply: 'Route to Oslo',
     actions: [['destination', 'Oslo'], ['preview']] },
   { name: 'search', prompt: 'Search for flights from Mumbai to Kolkata on 1 Jan.',
-    steps: [['type', 'Search', 'Mumbai to Kolkata 1 Jan'], ['navigate']], calls: 3,
+    steps: [['type', 'Search', 'flights Mumbai to Kolkata 1 Jan'], ['search']], calls: 3,
     reply: 'Search results', actions: [] },
 ];
 
@@ -63,8 +63,10 @@ function completion({ messages, tools, model }, { task, calls }) {
   assert(tools.some(tool => tool.function.name === name));
   const args = {};
   if (name === 'navigate') Object.assign(args, { url: `${origin}/arrival.html`, newTab: false });
-  if (name === 'navigate' && task.name === 'search') {
-    Object.assign(args, { url: `${origin}/wrong?q=Mumbai+to+Kolkata+1+Jan`, newTab: true });
+  if (name === 'search') {
+    // Simulate a model reusing the expired pre-edit handle.
+    args.id = messages.find(m => m.tool_calls).tool_calls[0].function.arguments
+      ? JSON.parse(messages.find(m => m.tool_calls).tool_calls[0].function.arguments).id : '';
   }
   if (label) {
     const targets = elements.filter(el => el.label === label);
@@ -79,7 +81,10 @@ function completion({ messages, tools, model }, { task, calls }) {
 
 let active;
 const server = createServer(async (req, res) => {
-  if (req.method === 'GET' && req.url === '/search?q=Mumbai+to+Kolkata+1+Jan') {
+  if (req.method === 'GET' && req.url === '/search?q=flights+Mumbai+to+Kolkata+1+Jan') {
+    return res.writeHead(302, { Location: `${req.url}&source=web` }).end();
+  }
+  if (req.method === 'GET' && req.url === '/search?q=flights+Mumbai+to+Kolkata+1+Jan&source=web') {
     return res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
       .end(fixture.toString().replace('Route number: 742', 'Search results'));
   }
@@ -157,11 +162,10 @@ async function measure(page, task) {
   await page.keyboard.press('Enter');
   let index = 0;
   for (const [name, label, value] of task.steps) {
-    if (name === 'read') continue;
-    if (name === 'navigate') {
+    if (name === 'read' || (task.name === 'search' && name === 'type')) continue;
+    if (name === 'navigate' || name === 'search') {
       if (task.name === 'search') {
-        await control('button', 'Allow & continue');
-        await page.waitForURL(`${origin}/search?q=Mumbai+to+Kolkata+1+Jan`, { timeout: budgetMs });
+        await page.waitForURL(`${origin}/search?q=flights+Mumbai+to+Kolkata+1+Jan&source=web`, { timeout: budgetMs });
         assert.equal(await page.evaluate(() => sessionStorage.getItem('nativeSearch')), 'Search');
         await page.locator('opentabs-assistant').waitFor({ state: 'attached', timeout: budgetMs });
         control = await panel(page);

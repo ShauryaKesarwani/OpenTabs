@@ -5,6 +5,7 @@ import { providerPermission, type ProviderSettings } from '../settings/provider'
 import { functions, parseAction } from '../agent/tools';
 import { systemPrompt, type Decide } from '../agent/loop';
 import { contextUsage } from './usage';
+import { trace } from '../agent/diagnostics';
 
 const replySchema = z.object({
   content: z.string().nullish(),
@@ -34,10 +35,15 @@ export function agentProvider(settings: ProviderSettings): Decide {
     const payload = { model: settings.model, messages,
       ...(context.browserMode ? { tools: functions, parallel_tool_calls: false } : {}) };
     const body = JSON.stringify(payload);
+    const started = Date.now();
     const response = await providerFetch(settings, 'chat/completions', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body,
       signal: AbortSignal.any([signal, AbortSignal.timeout(45000)]),
+    }).catch(error => {
+      trace('provider', { reason: signal.aborted ? 'cancelled' : 'network-or-timeout', elapsedMs: Date.now() - started });
+      throw error;
     });
+    trace('provider', { status: response.status, elapsedMs: Date.now() - started });
     if (!response.ok) return { text: `Provider returned HTTP ${response.status}. Check model and tool support.` };
     const data = JSON.parse(new TextDecoder().decode(await readProviderBytes(response, 512000)));
     const message = replySchema.parse(data?.choices?.[0]?.message);

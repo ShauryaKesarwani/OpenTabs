@@ -1,5 +1,7 @@
 import { browser } from 'wxt/browser';
 import type { Continuation } from './continuation';
+import { sameSearch } from './routine';
+import { trace } from './diagnostics';
 
 // Serialize browser dispatch with destination events and one-shot claims. In particular,
 // onUpdated can fire before tabs.update resolves, and a new tab's ID is only known afterwards.
@@ -51,8 +53,9 @@ export function installHandoffs() {
       if (item.arriving && change.url && change.url !== item.url && /^https?:\/\//.test(change.url)) {
         const url = new URL(change.url);
         if (url.username || url.password) return replace(id);
-        // Redirects lose auto-share. Only a fresh user decision can share the actual destination.
-        await replace(id, { ...item, url: url.href, auto: false, redirected: true, arriving: change.status !== 'complete' });
+        const automatic = !!item.auto && item.action.tool === 'search' && sameSearch(item.url, url.href);
+        trace('handoff.redirect', { tab: id, automatic });
+        await replace(id, { ...item, url: url.href, auto: automatic, redirected: true, arriving: change.status !== 'complete' });
       } else if ((change.url && change.url !== item.url) || (change.status === 'loading' && !item.arriving)) {
         await replace(id);
       } else if (change.status === 'complete' && item.arriving) {

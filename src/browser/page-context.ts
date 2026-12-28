@@ -10,7 +10,8 @@ const excluded = [
 ].join(',');
 
 const sensitive = /password|passcode|passkey|passwd|pwd|secret|token|credential|api.?key|otp|one.?time|verification|security.?code|captcha|credit|debit|card|payment|bank|iban|cvv|cvc|cc-|ssn|social.?security|authenticat|log.?in|sign.?in|user.?name|recovery|private|pin\b/i;
-const benign = /^(?:show more|show less|load more|show details|hide details|expand|collapse|toggle details|open menu|close menu|next page|previous page|preview|filter|sort|search|increment|decrement|click me)$/i;
+const benign = /^(?:show more|show less|load more|show details|hide details|expand|collapse|toggle details|open menu|close menu|(?:go to )?(?:next|previous) (?:page|month)|calendar|chart|preview|filter|sort|search|find flights|search flights|increment|decrement|click me)$/i;
+const calendarDay = /^(?:(?:mon|tue|wed|thu|fri|sat|sun)\w*,? )?(?:\d{1,2} )?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*(?: \d{1,2},?)? 20\d\d$/i;
 
 function compact(text: string) {
   return text.replace(/\s+/g, ' ').trim();
@@ -40,33 +41,40 @@ function describeWidget(node: Element) {
 }
 
 export function inspectTarget(element: Element) {
-  if (!(element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement ||
-        element instanceof HTMLButtonElement || element instanceof HTMLSelectElement)) return;
+  if (!(element instanceof HTMLElement)) return;
+  const field = element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement ||
+    element instanceof HTMLSelectElement ? element : undefined;
+  const native = element instanceof HTMLButtonElement ? element : undefined;
+  if (!field && !native && !element.matches('[role=button],[role=option],[role=tab]')) return;
   if (element.closest(`${excluded},:disabled,[readonly],[aria-disabled="true" i],a`) ||
       !visible(element) || getComputedStyle(element).pointerEvents === 'none') return;
 
-  const button = element instanceof HTMLButtonElement;
-  const label = button ? nameOf(element) :
-    compact(element.getAttribute('aria-label') || nameOf(element.labels?.[0]) || element.getAttribute('placeholder') ||
+  const label = !field ? compact(element.ariaLabel || nameOf(element) || element.title) :
+    compact(element.getAttribute('aria-label') || nameOf(field.labels?.[0]) || element.getAttribute('placeholder') ||
       (getRole(element) === 'searchbox' ? 'Search' : ''));
   const metadata = ['id','name','type','autocomplete','placeholder','aria-label','title','data-testid']
     .map(key => element.getAttribute(key)).join(' ');
   if (!label || label.length > 100 || sensitive.test(`${label} ${metadata}`)) return;
   const scope = {
-    parent: element.parentElement, form: element.form,
-    signature: JSON.stringify([metadata, element.type, element.form?.action, element.form?.method,
+    parent: element.parentElement, form: field?.form ?? null,
+    signature: JSON.stringify([metadata, field?.type, field?.form?.action, field?.form?.method,
       element.id, element.getAttribute('name'), element.getAttribute('autocomplete'),
       element.getAttribute('role'), element.getAttribute('aria-controls'), element.getAttribute('maxlength'),
       element.closest('fieldset')?.querySelector('legend')?.textContent]),
   };
 
-  if (button) {
+  if (!field) {
     // No form controls, declarative commands, inline handlers or free-form action names.
-    if (element.form || (element.hasAttribute('type') && element.type !== 'button') ||
+    const option = element.matches('[role=option]') && element.closest('[role=listbox]') &&
+      /^[\p{L}\d ,.'’()–-]{1,80}$/u.test(label) && !/buy|pay|delete|submit|book|confirm|send/i.test(label);
+    const visibleLabel = nameOf(element);
+    if ((native && (native.form || (native.hasAttribute('type') && native.type !== 'button'))) ||
         element.closest('form,label,[onclick]') ||
-        element.matches('[form],[formaction],[command],[popovertarget],[aria-labelledby]') ||
-        !benign.test(label) || (element.ariaLabel && element.ariaLabel !== label)) return;
-    return { ...scope, role: 'button' as const, label, element, original: element.value };
+        element.matches('[form],[formaction],[command],[popovertarget],[aria-labelledby],[href]') ||
+        element.querySelector('a,input,textarea,button,select') ||
+        !(option || benign.test(label) || calendarDay.test(label)) ||
+        (visibleLabel && visibleLabel !== label && !(calendarDay.test(label) && /^\d{1,2}$/.test(visibleLabel)))) return;
+    return { ...scope, role: 'button' as const, label, element, original: native?.value ?? visibleLabel };
   }
 
   if (element instanceof HTMLSelectElement) {
@@ -78,7 +86,8 @@ export function inspectTarget(element: Element) {
     return { ...scope, role: 'select' as const, label, element, options,
       original: JSON.stringify([element.selectedIndex, element.value, options.map(o => [o, element.options[o.index]?.value])]) };
   }
-  if (!['text', 'search', 'textarea', 'email', 'date'].includes(element.type) ||
+  if (!(element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) ||
+      !['text', 'search', 'textarea', 'email', 'date'].includes(element.type) ||
       element.matches('[aria-labelledby],[inputmode=numeric],[oninput],[onchange]') ||
       sensitive.test(nameOf(element.labels?.[0])) ||
       !['', 'off', 'on', 'name', 'email', 'given-name', 'family-name'].includes(element.autocomplete) ||
@@ -144,7 +153,7 @@ export function readContext(handles: Map<string, Target>, { mode = 'viewport', o
         ...(target.role !== 'button' && { filled: !!target.element.value }),
         ...(target.role === 'textbox' && target.search && { search: true }),
         ...(target.role === 'select' && { options: target.options }),
-        ...(target.element.type === 'date' && { format: 'YYYY-MM-DD' }) });
+        ...(target.role === 'textbox' && target.element.type === 'date' && { format: 'YYYY-MM-DD' }) });
     } else if (prose && node instanceof Text && size < (anywhere ? 200_000 : offset + 3001) && node.parentElement &&
                !node.parentElement.closest('input,textarea,button,label,select,svg')) {
       if (mode === 'article' && node.parentElement.closest('nav,aside,footer,[role=navigation]')) continue;

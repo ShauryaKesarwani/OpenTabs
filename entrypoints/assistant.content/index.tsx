@@ -87,7 +87,11 @@ export default defineContentScript({
         return;
       }
       if (sender.tab) return;
-      if (message?.type === 'agent-page' && message.documentKey === documentKey && message.url === location.href) {
+      if (message?.type === 'agent-page' && message.documentKey === documentKey) {
+        if (message.url !== location.href) {
+          respond({ error: 'route-changed' });
+          return;
+        }
         if (message.action?.tool === 'prepare-file' && typeof message.action.label === 'string') {
           respond(prepareAttachment(message.action.label));
           return;

@@ -19,13 +19,17 @@ function readRecording(clip: Blob): Promise<string> {
   });
 }
 
-export function MicrophoneInput({ provider, disabled, onText }: {
+export function MicrophoneInput({ provider, disabled, onText, onRecording, onSend, mode }: {
   provider: PublicProvider['stt'] | null;
   disabled: boolean;
   onText: (text: string) => void;
+  onRecording: (active: boolean) => void;
+  onSend: (text: string) => void;
+  mode: string;
 }) {
   const recorder = useRef<MediaRecorder>(null);
   const recordingTimer = useRef<number>(undefined);
+  const finish = useRef<'review' | 'send' | 'cancel'>('review');
   const mounted = useRef(true);
   const [recording, setRecording] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -36,6 +40,7 @@ export function MicrophoneInput({ provider, disabled, onText }: {
     mounted.current = true;
     return () => {
       mounted.current = false;
+      onRecording(false);
       window.clearTimeout(recordingTimer.current);
       const active = recorder.current;
       if (active?.state === 'recording') active.stop();
@@ -44,6 +49,7 @@ export function MicrophoneInput({ provider, disabled, onText }: {
   }, []);
 
   async function record() {
+    finish.current = 'review';
     setError('');
     setClip(undefined);
     setBusy(true);
@@ -66,8 +72,13 @@ export function MicrophoneInput({ provider, disabled, onText }: {
         recorder.current = null;
         if (!mounted.current) return;
         setRecording(false);
+        onRecording(false);
+        if (finish.current === 'cancel') return;
         const audio = new Blob(chunks, { type: mimeType.split(';')[0] });
-        if (audio.size && audio.size <= maxAudioBytes) setClip(audio);
+        if (audio.size && audio.size <= maxAudioBytes) {
+          setClip(audio);
+          if (finish.current === 'send') void transcribe(audio, true);
+        }
         else setError('Record a shorter clip and try again.');
       };
       active.start();
@@ -76,6 +87,7 @@ export function MicrophoneInput({ provider, disabled, onText }: {
         if (active.state === 'recording') active.stop();
       }, 15_000);
       setRecording(true);
+      onRecording(true);
     } catch {
       stream?.getTracks().forEach((track) => track.stop());
       if (mounted.current) setError('Could not start the mic. Check this page’s microphone permissions.');
@@ -84,19 +96,20 @@ export function MicrophoneInput({ provider, disabled, onText }: {
     }
   }
 
-  async function transcribe() {
-    if (!clip || !provider?.model) return;
+  async function transcribe(recording = clip, send = false) {
+    if (!recording || !provider?.model) return;
     setBusy(true);
     setError('');
     try {
-      const audio = await readRecording(clip);
+      const audio = await readRecording(recording);
       const reply = await requestAssistant({
         type: 'transcribe', baseUrl: provider.baseUrl, model: provider.model,
-        audio, mimeType: clip.type,
+        audio, mimeType: recording.type,
       });
       if (!mounted.current) return;
       if ('text' in reply) {
-        onText(reply.text);
+        if (send) onSend(reply.text);
+        else onText(reply.text);
         setClip(undefined);
       } else setError('error' in reply ? reply.error : 'Transcription failed.');
     } catch {
@@ -108,14 +121,32 @@ export function MicrophoneInput({ provider, disabled, onText }: {
 
   const unavailable = !provider?.model || !navigator.mediaDevices || typeof MediaRecorder === 'undefined';
   return (
-    <div className="space-y-2 text-sm">
-      <button className="chat-button" type="button" disabled={busy || (!recording && (disabled || unavailable || Boolean(clip)))}
+    <div className="voice-input space-y-2 text-sm">
+      {recording && <div role="status" className="voice-status">
+        <div aria-hidden="true" className="voice-wave">
+          {[6, 13, 9, 17, 11, 24, 14, 22, 10, 27, 15, 9, 19, 12, 7, 12, 5].map((height, index) =>
+            <i key={index} style={{ height, animationDelay: `${-index * 113}ms` }} />)}
+        </div>
+        Listening. Tap the orb to send.
+        <small>Transcribe via {provider && new URL(provider.baseUrl).hostname} · {mode}</small>
+      </div>}
+      {recording && <div className="voice-options">
+        <button type="button" aria-label="Discard recording" onClick={() => {
+          finish.current = 'cancel';
+          recorder.current?.stop();
+        }}>■</button>
+        <button type="button" aria-label="Review recording before transcription" onClick={() => recorder.current?.stop()}>⌨</button>
+      </div>}
+      <button className={recording ? 'voice-orb' : 'chat-button'} type="button" disabled={busy || (!recording && (disabled || unavailable || Boolean(clip)))}
         onClick={(event) => {
           if (!event.nativeEvent.isTrusted) return;
-          if (recording) recorder.current?.stop();
+          if (recording) {
+            finish.current = 'send';
+            recorder.current?.stop();
+          }
           else void record();
         }}>
-        {recording ? 'Stop recording' : 'Mic'}
+        {recording ? <span className="sr-only">Stop recording</span> : 'Mic'}
       </button>
       {unavailable && <p>{provider?.model ? 'Microphone requires a secure page.' : 'Set a transcription model in Settings to use the mic.'}</p>}
       {clip && <div className="space-y-2">

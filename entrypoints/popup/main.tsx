@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { browser } from 'wxt/browser';
 import { isBackgroundCheckReply, type BackgroundCheckRequest } from '../../src/protocol/background-check';
 import './style.css';
 import { Permissions } from './Permissions';
+import { webAccess } from '../../src/settings/site-access';
 
 const root = document.getElementById('root');
 
@@ -22,6 +23,13 @@ function Popup() {
   const [status, setStatus] = useState<keyof typeof statusText>('idle');
 
   const [launchStatus, setLaunchStatus] = useState('');
+
+  useEffect(() => {
+    // Keep the setup menu for first use and restricted pages.
+    void browser.permissions.contains(webAccess).then(allowed => {
+      if (allowed) void launchAssistant();
+    });
+  }, []);
 
   async function launchAssistant(view?: 'new' | 'history') {
     setLaunchStatus('Opening…');
