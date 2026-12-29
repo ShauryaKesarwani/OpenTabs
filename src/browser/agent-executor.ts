@@ -16,7 +16,7 @@ export type Scope = { tabId: number; windowId: number; url: string; documentKey:
 
 export function browserExecutor(scope: Scope, signal: AbortSignal, goal: string, suspicious: boolean, taskId: string, plannedTravel: boolean) {
   const origin = new URL(scope.url).origin;
-  async function page(action: PageAction | { tool: 'describe'; id: string; expectedText?: string; preview?: string } |
+  async function page(action: PageAction | { tool: 'describe'; id: string; expectedText?: string; preview?: string; reviewSearch?: true } |
     { tool: 'prepare-file'; label: string } |
     { type: 'attach-once'; ticket: string; index: number; name: string; mime: string; bytes: string }) {
     signal.throwIfAborted();
@@ -87,7 +87,7 @@ export function browserExecutor(scope: Scope, signal: AbortSignal, goal: string,
         text: `${origin}\nAttach to: ${target.label}\nThis site can read or upload your file immediately.` };
     }
     if (action.tool === 'search') {
-      const target = await page({ tool: 'describe', id: action.id, ...(preview && { preview: action.tool }) });
+      const target = await page({ tool: 'describe', id: action.id, reviewSearch: true, ...(preview && { preview: action.tool }) });
       evidence = target;
       if (!('search' in target) || typeof target.search !== 'string' || new URL(target.search).origin !== origin ||
           !('query' in target) || typeof target.query !== 'string') {
@@ -97,7 +97,7 @@ export function browserExecutor(scope: Scope, signal: AbortSignal, goal: string,
       destination = target.search;
       const url = new URL(destination);
       text = `Search this site for ${JSON.stringify(target.query)}?\n${url.origin}${url.pathname}`;
-    } else if (action.tool === 'click' || action.tool === 'type' || action.tool === 'select') {
+    } else if (action.tool === 'click' || action.tool === 'type' || action.tool === 'select' || action.tool === 'press') {
       const target = await page({ tool: 'describe', id: action.id,
         ...(preview && { preview: action.tool }),
         ...(action.tool === 'type' && action.text === literalQuery(goal) && { expectedText: action.text }) });
@@ -105,6 +105,7 @@ export function browserExecutor(scope: Scope, signal: AbortSignal, goal: string,
       if (!('label' in target) || typeof target.label !== 'string' || !target.label.trim()) throw new Error('Stale target');
       if (action.tool === 'type' && 'matchesSearch' in target && target.matchesSearch === true) return;
       text = `${origin}\n${action.tool === 'click' ? 'Click' : 'Replace text in'}: ${target.label.slice(0, 200)}`;
+      if (action.tool === 'press') text = `${origin}\nPress ${action.key} on: ${target.label}`;
       if (action.tool === 'type') text += `\nText: ${JSON.stringify(action.text)}`;
       if (action.tool === 'select') {
         const option = 'options' in target && Array.isArray(target.options) &&
@@ -161,7 +162,7 @@ export function browserExecutor(scope: Scope, signal: AbortSignal, goal: string,
         (requested.automatic ? !required.automatic : !answer || !required.choices.includes(answer) || answer === 'Decline'))) {
       throw new StaleTarget('The destination or action changed before execution.');
     }
-    if (['type', 'select', 'click', 'search'].includes(action.tool)) {
+    if (['type', 'select', 'click', 'search', 'press'].includes(action.tool)) {
       await new Promise(resolve => setTimeout(resolve, 145));
       signal.throwIfAborted();
     }
@@ -175,6 +176,14 @@ export function browserExecutor(scope: Scope, signal: AbortSignal, goal: string,
         const result = await page(action);
         if (!('dispatched' in result) || !result.dispatched) throw new TaskError('Check whether the search ran.');
         trace('search.dispatch', { tab: scope.tabId, tool: 'method' in result && result.method === 'click' ? 'click' : 'requestSubmit' });
+        if ('intercepted' in result && result.intercepted && (required?.automatic || answer === 'Allow & continue')) {
+          await new Promise(resolve => setTimeout(resolve, 350));
+          const tab = await browser.tabs.get(scope.tabId).catch(() => undefined);
+          if (!signal.aborted && tab?.status === 'complete' && tab.url === scope.url) {
+            trace('search.in-place', { tab: scope.tabId });
+            return { inPlace: true };
+          }
+        }
         return { tabId: scope.tabId, url };
       }
       case 'wait':

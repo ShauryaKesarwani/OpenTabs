@@ -1,5 +1,7 @@
 import { describeTarget, pageAction } from '../protocol/page-tools.ts';
 import { inspectTarget, readContext, type Target } from './page-context.ts';
+import { pressControl } from './keyboard.ts';
+import { dispatchSearch } from './search-form.ts';
 
 function waitForOptions(field: HTMLElement) {
   const ready = () => {
@@ -19,6 +21,7 @@ export function createPageTools(preview?: (target: HTMLElement, tool: string) =>
   const handles = new Map<string, Target>();
   type Textbox = Extract<Target, { role: 'textbox' }>;
   let typedSearch: { target: Textbox; query: string; url: string } | undefined;
+  let reviewedSearch: string | undefined;
   let owner: string | undefined;
 
   // Controlled widgets sometimes remount their input during the input event.
@@ -53,6 +56,7 @@ export function createPageTools(preview?: (target: HTMLElement, tool: string) =>
   const observer = new MutationObserver(discardRemoved);
 
   function invalidate() {
+    reviewedSearch = undefined;
     observer.disconnect();
     handles.clear();
     window.removeEventListener('pagehide', invalidate);
@@ -115,29 +119,33 @@ export function createPageTools(preview?: (target: HTMLElement, tool: string) =>
         return { label: current.label, matchesSearch: true };
       }
       if (action.tool === 'describe' && action.preview) {
+        if (action.preview === 'search' && action.reviewSearch) reviewedSearch = action.id;
         const button = action.preview === 'search' && current.role === 'textbox' && current.search?.button;
         preview?.(button || current.element, action.preview);
       }
       if (action.tool === 'describe') return { label: current.label,
         ...(current.role === 'button' && current.option && { option: true }),
         ...(current.role === 'textbox' && current.element.type === 'date' && { format: 'YYYY-MM-DD' }),
-        ...(current.role === 'textbox' && current.search && { searchBox: true, filled: !!current.original }),
+        ...(current.role === 'textbox' && current.search && { searchBox: true, filled: !!current.original,
+          currentResults: location.pathname === new URL(current.search.destination).pathname &&
+            new URL(location.href).searchParams.get(current.element.name) === current.original }),
         ...(current.role === 'textbox' && current.search && current.original.trim() &&
-          typedSearch?.target.element === current.element && typedSearch.query === current.original && {
+          (action.reviewSearch || (typedSearch?.target.element === current.element && typedSearch.query === current.original)) && {
           search: current.search.destination, query: current.original,
+          verifiedQuery: typedSearch?.target.element === current.element && typedSearch.query === current.original,
         }),
         ...(previous.role === 'select' && { options: previous.options }) };
 
+      const reviewed = reviewedSearch === action.id;
       invalidate();
+      if (action.tool === 'press') return pressControl(current, action.key);
       if (action.tool === 'search' && current.role === 'textbox' && previous.role === 'textbox') {
         const search = current.search;
-        if (!search || typedSearch?.target.element !== current.element || typedSearch.query !== current.original ||
+        if (!search || (!reviewed && (typedSearch?.target.element !== current.element || typedSearch.query !== current.original)) ||
             !current.original.trim() || search.destination !== previous.search?.destination ||
             search.button !== previous.search.button) return { stale: true, reason: 'search', error: 'Search changed.' };
         typedSearch = undefined;
-        if (search.button) search.button.click();
-        else HTMLFormElement.prototype.requestSubmit.call(search.form);
-        return { dispatched: true, method: search.button ? 'click' : 'requestSubmit' };
+        return dispatchSearch(search);
       }
       if (action.tool === 'select' && current.role === 'select' && previous.role === 'select') {
         const option = previous.options.find(item => item.index === action.index);
@@ -150,6 +158,16 @@ export function createPageTools(preview?: (target: HTMLElement, tool: string) =>
         field.dispatchEvent(new Event('change', { bubbles: true }));
         return field.isConnected && field.selectedIndex === action.index && location.href === url
           ? { verified: true } : { error: 'Could not verify selection.' };
+      }
+      if (action.tool === 'click' && current.role === 'textbox' && current.element.matches('[role=combobox],[aria-autocomplete]')) {
+        current.element.focus({ preventScroll: true });
+        const target = inspectTarget(current.element);
+        if (!target || target.role !== 'textbox' || target.label !== current.label || target.form !== current.form ||
+            target.original !== current.original || target.parent !== current.parent || location.href !== url) {
+          return { stale: true, reason: 'identity', error: 'Field changed on focus.' };
+        }
+        current.element.click();
+        return { dispatched: true, focused: document.activeElement === current.element };
       }
       if (action.tool === 'click' && current.role === 'button') {
         current.element.click();

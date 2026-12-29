@@ -53,6 +53,9 @@ See [PROJECT_BRIEF.md](PROJECT_BRIEF.md) for scope and acceptance checks.
 - [x] Drive routine steps in the worker. Validate model arguments and require one-time approval outside bounded search, homepage and browsing actions.
 - [x] Add redacted console diagnostics for provider, tool, target, route and handoff failures.
 - [x] Restrict model tool targets to compatible IDs. Run literal searches locally and verify blank and prefilled `search hello` with a hidden duplicate and a visible arrow.
+- [x] Discover labeled icon buttons and comboboxes, add targeted key actions and route native Search clicks and Enter through the same executor.
+- [x] Verify replacing weather results with a shorthand flight query in Chromium and Firefox. Test reviewed follow-up submission and intercepted in-place results in Chromium.
+- [ ] Verify a complete Google results → travel site → flight results run on a profile with access. Both live sites presented CAPTCHA challenges on the VPS.
 - [x] Open directly after cross-site setup and verify the compact listening orb, synthetic voice-to-task and SPA read in Chromium.
 - [ ] Expand hostile-page and permission-revocation tests. Verify native Firefox data grants.
 - [x] Continue approved navigation and tab switches using expiring handoffs. Preserve automatic search continuation across tracking-only redirects.

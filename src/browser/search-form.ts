@@ -20,6 +20,7 @@ export function searchForm(field: HTMLInputElement | HTMLTextAreaElement) {
       continue;
     }
     if (control instanceof HTMLFieldSetElement || control instanceof HTMLOutputElement) continue;
+    if (control instanceof HTMLInputElement && ['checkbox','radio'].includes(control.type) && !control.checked) continue;
     if (!(control instanceof HTMLInputElement || control instanceof HTMLButtonElement)) return;
     if (control.type === 'button' || control.type === 'reset') continue;
     if (control.type === 'submit') {
@@ -34,7 +35,7 @@ export function searchForm(field: HTMLInputElement | HTMLTextAreaElement) {
       }
       continue;
     }
-    if (!control.name && control.type === 'text' && !control.getClientRects().length) continue;
+    if (!control.name && ['text','search'].includes(control.type) && !control.hasAttribute('dirname')) continue;
     if (control.type !== 'hidden' || control.name === field.name ||
         /password|token|secret|auth|credential|email|session|csrf/i.test(control.name)) return;
     if (control.name) params.append(control.name, control.value);
@@ -42,4 +43,23 @@ export function searchForm(field: HTMLInputElement | HTMLTextAreaElement) {
   url.search = params.toString();
   if (url.href.length > 4096) return;
   return { form, button, destination: url.href };
+}
+
+// A page can handle either the click or submit itself (e.g. updating results
+// in place). Observe cancellation instead of dispatching a second action.
+export function dispatchSearch({ form, button }: NonNullable<ReturnType<typeof searchForm>>) {
+  const events: Event[] = [];
+  const capture = (event: Event) => { events.push(event); };
+  form.addEventListener('submit', capture, true);
+  button?.addEventListener('click', capture, true);
+  try {
+    if (button) button.click();
+    else HTMLFormElement.prototype.requestSubmit.call(form);
+  } finally {
+    form.removeEventListener('submit', capture, true);
+    button?.removeEventListener('click', capture, true);
+  }
+  const submission = events.find(event => event.type === 'submit');
+  return { dispatched: true, method: button ? 'click' : 'requestSubmit',
+    intercepted: !submission || submission.defaultPrevented };
 }

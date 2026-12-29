@@ -10,6 +10,19 @@ test('page and tab lookups are bounded and accept only known modes', () => {
   assert.throws(() => parseAction('read', '{"mode":"html"}'));
   assert.equal(parseAction('read', '{"mode":"forms"}').mode, 'forms');
   assert.throws(() => parseAction('tabs', '{"offset":-1}'));
+  assert.throws(() => parseAction('press', '{"id":"1.2","key":"Ctrl+Enter"}'));
+  assert.throws(() => parseAction('press', '{"id":"1.2","key":"Enter","ctrlKey":true}'));
+});
+
+test('native search button aliases and Enter use the same destination-checked action', async () => {
+  const context = { browserMode: true, steps: [], observation: { currentPage: { elements: [
+    { id: '1.1', role: 'textbox', search: true, filled: true },
+    { id: '1.1:submit', role: 'button', searchFor: '1.1' },
+  ] } } };
+  for (const action of [{ tool: 'click', id: '1.1:submit' }, { tool: 'press', key: 'Enter', id: '1.1' }]) {
+    const decision = await nextDecision(context, async () => ({ id: 's', action }), new AbortController().signal);
+    assert.deepEqual(decision.action, { tool: 'search', id: '1.1' });
+  }
 });
 
 test('mock provider cannot enable tools, exceed the task limit or act after Stop', async () => {

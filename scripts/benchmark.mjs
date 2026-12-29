@@ -32,6 +32,14 @@ const tasks = [
     reply: 'Search results', actions: [] },
   { name: 'retry', prompt: 'search hello', steps: [['search']], calls: 1,
     reply: 'Search results', actions: [] },
+  { name: 'weather', prompt: 'find flights in skyscanner for mum to kolkata', steps: [['search']], calls: 1,
+    query: 'skyscanner+flights+Mumbai+to+kolkata', reply: 'Search results', actions: [] },
+  { name: 'followup', prompt: 'can u not click on search button or hit enter for me', steps: [['search']], calls: 1,
+    query: 'skyscanner+flights+Mumbai+to+Kolkata', reply: 'Search results', actions: [] },
+  { name: 'keyboard', prompt: 'Highlight the next suggestion.', steps: [['press', 'Airport', 'ArrowDown']], calls: 2,
+    reply: 'Highlighted Kolkata', actions: [] },
+  { name: 'inline', prompt: 'search timetables', steps: [], calls: 1,
+    reply: 'Updated timetables', actions: [] },
   { name: 'flight', prompt: 'Find flights from Mumbai to Kolkata on 1 January.',
     steps: [], calls: 2, reply: 'Route selected', actions: [] },
   { name: 'screen', prompt: 'Check the visible layout.', steps: [['screenshot']], calls: 2,
@@ -48,6 +56,16 @@ function completion({ messages, tools, model }, { task, calls }) {
   assert.equal(observation.origin, origin);
   const { elements, text } = observation.currentPage;
   const results = messages.filter(m => m.role === 'tool');
+  if (task.name === 'inline') {
+    assert.equal(JSON.parse(results.at(-1).content).inPlace, true);
+    assert.ok(text.includes(task.reply));
+    return { role: 'assistant', content: task.reply };
+  }
+  if (task.name === 'keyboard' && calls === 2) {
+    assert.equal(JSON.parse(results[0].content).activeOptionChanged, true);
+    assert.ok(text.includes(task.reply));
+    return { role: 'assistant', content: task.reply };
+  }
   if (task.name === 'screen' && calls === 2) {
     assert.match(messages.at(-1).content[1].image_url.url, /^data:image\/jpeg;base64,/);
     assert.equal(JSON.parse(results[0].content).reviewed, true);
@@ -89,10 +107,10 @@ function completion({ messages, tools, model }, { task, calls }) {
   const args = {};
   if (name === 'navigate') Object.assign(args, { url: `${origin}/arrival.html`, newTab: false });
   if (label) {
-    const targets = elements.filter(el => el.label === label);
+    const targets = elements.filter(el => el.label === label && (name !== 'type' || el.role === 'textbox'));
     assert.equal(targets.length, 1, label);
     args.id = targets[0].id;
-    if (value) args.text = value;
+    if (value) args[name === 'press' ? 'key' : 'text'] = value;
   }
   return { role: 'assistant', content: null, tool_calls: [{
     id: `step_${results.length}`, type: 'function', function: { name, arguments: JSON.stringify(args) },
@@ -101,10 +119,11 @@ function completion({ messages, tools, model }, { task, calls }) {
 
 let active;
 const server = createServer(async (req, res) => {
-  if (req.method === 'GET' && ['/search?q=flights+Mumbai+to+Kolkata+1+Jan', '/search?q=hello'].includes(req.url)) {
+  const queries = ['flights+Mumbai+to+Kolkata+1+Jan', 'hello', ...tasks.flatMap(t => t.query ? [t.query] : [])];
+  if (req.method === 'GET' && queries.some(q => req.url === `/search?q=${q}`)) {
     return res.writeHead(302, { Location: `${req.url}&source=web` }).end();
   }
-  if (req.method === 'GET' && ['/search?q=flights+Mumbai+to+Kolkata+1+Jan&source=web', '/search?q=hello&source=web'].includes(req.url)) {
+  if (req.method === 'GET' && queries.some(q => req.url === `/search?q=${q}&source=web`)) {
     return res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
       .end(fixture.toString().replace('Route number: 742', 'Search results'));
   }
@@ -176,6 +195,31 @@ async function openPanel(page) {
 async function measure(page, task) {
   await page.goto(`${origin}/benchmark.html`, { waitUntil: 'networkidle' });
   if (task.name === 'retry') await page.locator('textarea[name=q]').fill('hello');
+  if (task.name === 'inline') await page.evaluate(() => {
+    document.querySelector('form').addEventListener('submit', event => {
+      event.preventDefault();
+      setTimeout(() => { document.querySelector('p').textContent = 'Updated timetables'; }, 80);
+    });
+  });
+  if (task.query) await page.evaluate(followup => {
+    history.replaceState({}, '', '/search?q=weather');
+    document.querySelector('textarea').value = followup ? 'skyscanner flights Mumbai to Kolkata' : 'weather';
+    document.querySelector('p').textContent = 'Weather';
+    document.querySelector('#search-arrow').remove();
+    document.querySelector('form').insertAdjacentHTML('beforeend', '<button type="button">AI Mode</button>');
+  }, task.name === 'followup');
+  if (task.name === 'keyboard') await page.evaluate(() => {
+    const input = document.createElement('input');
+    input.setAttribute('role', 'combobox');
+    input.setAttribute('aria-label', 'Airport');
+    input.addEventListener('keydown', event => {
+      if (event.key !== 'ArrowDown' || event.target !== document.activeElement) return;
+      event.preventDefault();
+      input.setAttribute('aria-activedescendant', 'ccu');
+      document.querySelector('p').textContent = 'Highlighted Kolkata';
+    });
+    document.body.prepend(input);
+  });
   if (task.name === 'flight') await page.evaluate(() => {
     const nextYear = new Date().getFullYear() + Number(new Date().getMonth() > 0 || new Date().getDate() > 1);
     document.querySelector('main').outerHTML = `<form>
@@ -227,13 +271,22 @@ async function measure(page, task) {
       await control('button', 'Share once');
       continue;
     }
+    if (name === 'press') {
+      await control('p', `${origin}\nPress ${value} on: ${label}`, false);
+      await control('button', 'Allow once');
+      continue;
+    }
     if (name === 'read' || (task.name === 'search' && name === 'type')) continue;
     if (name === 'navigate' || name === 'search') {
       if (name === 'search') {
-        const query = task.name === 'search' ? 'flights+Mumbai+to+Kolkata+1+Jan' : 'hello';
+        if (task.name === 'followup') {
+          assert.equal(active.calls, 0);
+          await control('button', 'Allow & continue');
+        }
+        const query = task.query ?? (task.name === 'search' ? 'flights+Mumbai+to+Kolkata+1+Jan' : 'hello');
         await page.waitForURL(`${origin}/search?q=${query}&source=web`, { timeout: budgetMs });
-        assert.equal(await page.evaluate(() => sessionStorage.getItem('arrowClicks')), '1');
-        assert.equal(await page.evaluate(() => sessionStorage.getItem('nativeSearch')), 'Search');
+        assert.equal(await page.evaluate(() => sessionStorage.getItem('arrowClicks')), task.query ? null : '1');
+        assert.equal(await page.evaluate(() => sessionStorage.getItem('nativeSearch')), task.query ? 'missing' : 'Search');
         await page.locator('opentabs-assistant').waitFor({ state: 'attached', timeout: budgetMs });
         control = await panel(page);
         continue;
@@ -254,6 +307,13 @@ async function measure(page, task) {
   }
   await control('[role=log] li:last-child p:last-child', task.reply, false);
   active.latencyMs = Math.ceil(performance.now() - start);
+  if (task.name === 'inline') {
+    assert.equal(await page.evaluate(() => sessionStorage.getItem('arrowClicks')), '1');
+    assert.equal(active.calls, task.calls);
+    assert.equal(await page.locator('textarea[name=q]').inputValue(), 'timetables');
+    active.wrongActions = 0;
+    return;
+  }
   const actual = await page.evaluate(() => actions);
   active.wrongActions = actual.filter((event, i) =>
     JSON.stringify(event) !== JSON.stringify(task.actions[i])).length;

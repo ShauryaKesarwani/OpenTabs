@@ -90,8 +90,23 @@ async function exercise(createPageTools) {
   form.insertAdjacentHTML('beforeend', '<input type="file" name="resume">');
   blocked.push((await search()).search);
   form.remove();
+  const tools = document.createElement('div');
+  tools.innerHTML = `<button aria-label="Choose cabin class"><svg aria-hidden="true"></svg></button>
+    <input type="button" value="Price alerts"><div role="button" tabindex="0">View schedule</div>
+    <button>Confirm purchase</button><form method="post"><input type="text" aria-label="Order" role="combobox">
+    <button>Send</button></form>`;
+  document.body.prepend(tools);
+  const observed = (await read()).elements.slice(0, 4);
+  const pressed = [];
+  tools.querySelector('button').addEventListener('click', () => pressed.push('activated'));
+  tools.querySelector('form').addEventListener('submit', e => { e.preventDefault(); pressed.push('submitted'); });
+  tools.querySelector('form').addEventListener('keydown', () => pressed.push('unsafe'));
+  await run({ tool: 'press', id: observed[0].id, key: 'Enter' });
+  const unsafe = await run({ tool: 'press', id: (await read()).elements[3].id, key: 'Enter' });
+  tools.remove();
   const scroll = await run({ tool: 'scroll', direction: 'down' });
   return { snapshot, description, preserved, typed, edits, clicks, clicked, scroll, modes,
+    controls: observed.map(e => e.label), pressed, refused: !!unsafe.error,
     guarded: !!initial.search && !!staleSearch.error && blocked.every(flag => !flag),
     remount: [edit.searchReady, recovered.query, drift.stale],
     rejected: [changed, replay, renamed, navigated, option, replaced].every(result => !!result.error),
@@ -135,5 +150,6 @@ test('filtered snapshot, approvals, stale handles, verified edits and clicks', {
     edits: 1, clicks: 1, clicked: { dispatched: true }, scroll: { scrolled: true },
     modes: ['', ['select','textbox'], true, 'West', '', 'Below viewport Public', 0, true],
     rejected: true, rotated: true, guarded: true, remount: [true, 'Mumbai', true],
+    controls: ['Choose cabin class', 'Price alerts', 'View schedule', 'Order'], pressed: ['activated'], refused: true,
   });
 });

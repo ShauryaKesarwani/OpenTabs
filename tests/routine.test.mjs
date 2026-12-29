@@ -23,6 +23,19 @@ test('offer only compatible handles and plan unambiguous literal searches locall
   assert.equal(localSearch(context, 'search hello'), undefined);
 });
 
+test('a named flight search follows the observed matching home page after arrival', () => {
+  const goal = 'find flights in skyscanner for mum to kolkata';
+  const links = [{ url: 'https://skyscanner.com.example.com/' }];
+  const context = { browserMode: true, steps: [{ action: { tool: 'search' } }],
+    observation: { origin: 'https://www.google.com', currentPage: { links } } };
+  assert.equal(localSearch(context, goal), undefined);
+  links.push({ url: 'https://www.skyscanner.com/' });
+  assert.deepEqual(localSearch(context, goal).action,
+    { tool: 'navigate', url: links[1].url, newTab: false });
+  assert.equal(requestedQuery(goal, 'skyscanner flights Kolkata to Mumbai'), false);
+  assert.ok(requestedQuery('find flights in skyscanner for kolkata to mum', 'skyscanner flights Kolkata to Mumbai'));
+});
+
 test('routine searches stay within the submitted goal, route and date', () => {
   const goal = 'Search Google for flights from Mumbai to Kolkata on 1 Jan';
   assert.ok(requestedQuery(goal, 'flights Mumbai to Kolkata 1 Jan'));

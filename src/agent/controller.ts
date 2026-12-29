@@ -77,9 +77,10 @@ async function advance(task: Task, pending?: Pending, answer?: string): Promise<
     await checkpoint(task, `before:${action.tool}`);
     signal.throwIfAborted();
     if (action.tool === 'navigate' || action.tool === 'switch_tab' || action.tool === 'search') {
-      return ordered(async () => {
+      const outcome = await ordered(async (): Promise<AgentReply | undefined> => {
         if (action.tool === 'switch_tab' && tasks.has(action.tabId)) throw new Error('Destination busy');
         const target = await tools.execute(action, pending.prompt, answer);
+        if (target && 'inPlace' in target && target.inPlace) return;
         // The initiating document may already have unloaded. Only a successful browser
         // dispatch can create a handoff; never replay an uncertain navigation.
         if (!target || !('tabId' in target) || typeof target.tabId !== 'number' ||
@@ -110,6 +111,10 @@ async function advance(task: Task, pending?: Pending, answer?: string): Promise<
         return { transferred: !task.privateTab, text: task.privateTab ? 'Navigation requested. Task ended in private browsing.'
           : 'Navigation requested. Waiting for the destination page.' };
       });
+      if (outcome) return outcome;
+      context.steps.push({ action, id, result: { dispatched: true, inPlace: true,
+        note: 'The site intercepted submission. Verify results in the new observation. Do not submit again.' } });
+      return advance(task);
     }
     if (action.tool === 'screenshot') {
       if (answer !== 'Share once' || !pending.prompt?.preview || pending.prompt.destination !== settings.baseUrl ||
@@ -118,7 +123,7 @@ async function advance(task: Task, pending?: Pending, answer?: string): Promise<
     }
     const result = action.tool === 'screenshot' ? { reviewed: true } : await tools.execute(action, pending.prompt, answer);
     signal.throwIfAborted();
-    if (['click', 'type', 'select', 'attach', 'scroll', 'wait', 'read'].includes(action.tool)) {
+    if (['click', 'press', 'type', 'select', 'attach', 'scroll', 'wait', 'read'].includes(action.tool)) {
       // Keep one live snapshot, not a sequence of expired element handles.
       context.observation = action.tool === 'read'
         ? { origin: new URL(scope.url).origin, currentPage: result }
@@ -177,10 +182,14 @@ async function advance(task: Task, pending?: Pending, answer?: string): Promise<
     const url = new URL(decision.action.url);
     const current = new URL(scope.url);
     const named = task.goal.toLowerCase().includes(url.hostname.replace(/^www\./, '').split('.')[0]!.toLowerCase());
-    if (!task.goal.includes(url.href) && (hasRouteControls || (named && (url.origin === current.origin || url.pathname !== '/' || url.search)))) {
+    const page = context.observation as { currentPage?: { links?: { url: string }[] } } | undefined;
+    const observed = page?.currentPage?.links?.some(link => link.url === url.href);
+    if (!task.goal.includes(url.href) && (hasRouteControls || (!observed && named && (url.origin === current.origin || url.pathname !== '/' || url.search)))) {
+      trace('travel.navigation', { tab: scope.tabId, reason: hasRouteControls ? 'route-controls' : 'unobserved-url' });
       if (context.steps.some(s => s.id === 'use_controls')) {
         await cancel(task, 'blocked');
-        return { text: 'The model proposed another URL instead of using the flight controls. No navigation was performed.' };
+        return { text: hasRouteControls ? 'I found flight controls but couldn’t complete the route.' :
+          'I couldn’t verify the proposed flight link in the current results.' };
       }
       context.steps.push({ ...decision, id: 'use_controls', result: { executed: false, reason:
         'Use the current site controls, not a generated URL. Read interactive controls or wait for the form.' } });
@@ -236,7 +245,7 @@ async function runTurn(task: Task, pending?: Pending, answer?: string): Promise<
     } catch (error) {
       // StaleTarget is emitted only before dispatch. Never replay an uncertain write.
       if (!(error instanceof StaleTarget) || !pending || (task.refreshes ?? 0) >= 2 ||
-          !['click', 'search', 'type', 'select'].includes(pending.action.tool)) throw error;
+          !['click', 'press', 'search', 'type', 'select'].includes(pending.action.tool)) throw error;
       task.refreshes = (task.refreshes ?? 0) + 1;
       task.context.steps.push({ action: pending.action, id: pending.id,
         result: { executed: false, reason: 'Target changed before execution. Use fresh field IDs.' } });

@@ -46,15 +46,16 @@ export const functions = tools.map((schema) => {
 // The executor still checks every decision against the live document.
 export function availableFunctions(observation: unknown) {
   const page = (observation as { currentPage?: {
-    elements?: { id: string; role: string; searchReady?: boolean }[];
+    elements?: { id: string; role: string; searchReady?: boolean; search?: boolean; filled?: boolean; combo?: boolean }[];
     uploads?: string[];
   } } | undefined)?.currentPage;
   const elements = page?.elements ?? [];
   const targets = new Map([
-    ['click', elements.filter(e => e.role === 'button')],
+    ['click', elements.filter(e => e.role === 'button' || (e.role === 'textbox' && e.combo))],
+    ['press', elements.filter(e => e.role === 'button' || e.role === 'textbox')],
     ['type', elements.filter(e => e.role === 'textbox')],
     ['select', elements.filter(e => e.role === 'select')],
-    ['search', elements.filter(e => e.searchReady)],
+    ['search', elements.filter(e => e.searchReady || (e.search && e.filled))],
   ]);
   return functions.flatMap(tool => {
     const fn = tool.function;

@@ -2,6 +2,18 @@ import type { Action } from './tools';
 import type { Context, Decision } from './loop';
 
 const months = ['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
+
+// Keep a named travel site and route in the same order for search and form filling.
+export function namedRoute(goal: string) {
+  const match = /^(?:please )?(?:find|search(?: for)?|show) flights (?:in|on|using) ([a-z][a-z0-9-]{2,30}) (?:for|from) ([\p{L} -]{2,35}) to ([\p{L} -]{2,35})[.!?]?$/iu.exec(goal.trim());
+  if (!match || /\b(and|or|not|via|then|for me|today|tomorrow|return|next|from the|book|buy|instead|without)\b/i.test(goal)) return;
+  const [, site, origin, destination] = match;
+  const city = (s: string) => /^mum$/i.test(s) && /\bkolkata\b/i.test(goal) ? 'Mumbai' : s.trim();
+  const from = city(origin!);
+  const to = city(destination!);
+  if (/\b(from|to|on|in|with|for|at)\b/i.test(`${from} ${to}`) || from.toLowerCase() === to.toLowerCase()) return;
+  return { site: site!.toLowerCase(), from, to, query: `${site} flights ${from} to ${to}` };
+}
 type Control = { id: string; label: string; role: string; option?: boolean; format?: string; combo?: boolean };
 
 export function travelField(label: string) {
@@ -25,6 +37,8 @@ function dateOf(text: string, now: Date, requireYear = false) {
 
 function itinerary(goal: string, now: Date) {
   if (!/\bflights?\b/i.test(goal) || /\b(not|instead|avoid|except|via|or|return|round trip|book|pay|buy|cancel|delete|ignore|don't)\b/i.test(goal)) return;
+  const named = namedRoute(goal);
+  if (named) return { from: named.from, to: named.to, date: undefined };
   const route = /\bfrom ([\p{L} -]{2,40}?) to ([\p{L} -]{2,40}?)(?= (?:on|for|in|at|departing|leaving|with|\d)\b|[,.!?]|$)/iu.exec(goal);
   if (!route || (goal.match(/\bfrom\b/gi)?.length ?? 0) !== 1 ||
       /\b(and|then|to|for|on|via|from)\b/i.test(`${route[1]} ${route[2]}`) ||
@@ -59,7 +73,7 @@ export function travelControls(observation: unknown) {
 
 export function travelPage(context: Context, goal: string, url: string) {
   if (!/\bflights?\b/i.test(goal)) return false;
-  const named = /\b(?:open|visit|go to)\s+(?:www\.)?([\w-]+)/i.exec(goal)?.[1]?.toLowerCase();
+  const named = namedRoute(goal)?.site ?? /\b(?:open|visit|go to)\s+(?:www\.)?([\w-]+)/i.exec(goal)?.[1]?.toLowerCase();
   if (named && !new URL(url).hostname.split('.').includes(named)) return false;
   const fields = travelControls(context.observation).map(c => travelField(c.label));
   return (fields.includes('from') && fields.includes('to')) || context.steps.some(s => s.travel);
