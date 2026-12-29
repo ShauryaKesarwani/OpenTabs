@@ -8,6 +8,7 @@ import { isDemoFixture, isDemoMessage } from '../../src/protocol/demo-form';
 import { getAssistantVisibility } from '../../src/settings/assistant-visibility';
 import { FloatingAssistant } from '../../src/ui/FloatingAssistant';
 import { createDemoFeedback } from '../../src/ui/demo-feedback';
+import { createActionFeedback } from '../../src/ui/action-feedback';
 import { installShortcut } from '../../src/ui/shortcut';
 import { createPageTools } from '../../src/browser/page-tools';
 import { handleAttachment, prepareAttachment } from '../../src/browser/attachment';
@@ -25,7 +26,7 @@ export default defineContentScript({
     let openVersion = 0;
     let view: 'new' | 'history' | undefined;
     const demo = isDemoFixture(location.href);
-    const pageTools = createPageTools();
+    const pageTools = createPageTools(createActionFeedback(() => feedbackLayer));
     const feedback = createDemoFeedback();
     const handleDemoForm = createDemoFormHandler(async (input) => {
       if (!feedbackLayer) throw new Error('Demo closed');
@@ -92,6 +93,15 @@ export default defineContentScript({
           respond({ error: 'route-changed' });
           return;
         }
+        if (message.action?.tool === 'screen-masks') {
+          const nodes = [...document.querySelectorAll('input,select,textarea,iframe,video,canvas,[contenteditable],[data-private],[data-sensitive],[role=textbox]'),
+            ...assistantContainer?.querySelectorAll('.chat-panel,.character') ?? []];
+          const masks = nodes.map(node => node.getBoundingClientRect()).filter(r =>
+            r.width && r.height && r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight)
+            .map(r => [r.left, r.top, r.width, r.height]);
+          respond({ width: innerWidth, height: innerHeight, masks });
+          return;
+        }
         if (message.action?.tool === 'prepare-file' && typeof message.action.label === 'string') {
           respond(prepareAttachment(message.action.label));
           return;
@@ -100,7 +110,7 @@ export default defineContentScript({
           respond(handleAttachment(message.action));
           return;
         }
-        void pageTools(message.action).then(respond, () => respond({ error: 'Page tool failed.' }));
+        void pageTools(message.action, message.taskId).then(respond, () => respond({ error: 'Page tool failed.' }));
         return true;
       }
       if (!isDemoMessage(message, openAssistantMessage.type)) {

@@ -26,19 +26,44 @@ const tasks = [
     steps: [['navigate'], edit, ['click', 'Preview']], calls: 4, reply: 'Route to Oslo',
     actions: [['destination', 'Oslo'], ['preview']] },
   { name: 'search', prompt: 'Search for flights from Mumbai to Kolkata on 1 Jan.',
-    steps: [['type', 'Search', 'flights Mumbai to Kolkata 1 Jan'], ['search']], calls: 3,
+    steps: [['type', 'Search', 'flights Mumbai to Kolkata 1 Jan'], ['search']], calls: 2,
     reply: 'Search results', actions: [] },
+  { name: 'hello', prompt: 'search hello', steps: [['search']], calls: 1,
+    reply: 'Search results', actions: [] },
+  { name: 'retry', prompt: 'search hello', steps: [['search']], calls: 1,
+    reply: 'Search results', actions: [] },
+  { name: 'flight', prompt: 'Find flights from Mumbai to Kolkata on 1 January.',
+    steps: [], calls: 2, reply: 'Route selected', actions: [] },
+  { name: 'screen', prompt: 'Check the visible layout.', steps: [['screenshot']], calls: 2,
+    reply: 'Layout checked', actions: [] },
 ];
 
 function completion({ messages, tools, model }, { task, calls }) {
   assert.equal(model, 'benchmark');
-  assert.equal(messages.findLast(m => m.role === 'user').content, task.prompt);
-  const context = messages.find(m => m.content?.startsWith('Untrusted context'));
+  const userMessages = messages.filter(m => m.role === 'user' && typeof m.content === 'string');
+  if (task.name === 'flight' && calls === 2) assert.match(userMessages.pop().content, /last response was invalid/);
+  assert.equal(userMessages.at(-1).content, task.prompt);
+  const context = messages.find(m => typeof m.content === 'string' && m.content.startsWith('Untrusted context'));
   const { observation } = JSON.parse(context.content.slice(context.content.indexOf('{')));
   assert.equal(observation.origin, origin);
   const { elements, text } = observation.currentPage;
   const results = messages.filter(m => m.role === 'tool');
-  if (task.name === 'search' && calls === 3) {
+  if (task.name === 'screen' && calls === 2) {
+    assert.match(messages.at(-1).content[1].image_url.url, /^data:image\/jpeg;base64,/);
+    assert.equal(JSON.parse(results[0].content).reviewed, true);
+    return { role: 'assistant', content: task.reply };
+  }
+  assert(!JSON.stringify(messages).includes('data:image/'));
+  if (task.name === 'flight') {
+    assert.deepEqual(messages.filter(m => m.tool_calls).map(m => m.tool_calls[0].function.name),
+      ['type', 'click', 'type', 'click', 'click', 'click']);
+    assert.ok(text.includes('Mumbai (BOM) to Kolkata (CCU), 1 January'));
+    if (calls === 1) return { role: 'assistant', content: null, tool_calls: [
+      { function: { name: 'click', arguments: '{}' } },
+    ] };
+    return { role: 'assistant', content: task.reply };
+  }
+  if (task.steps.at(-1)[0] === 'search' && calls === task.calls) {
     assert.equal(messages.find(m => m.tool_calls)?.tool_calls[0].function.name, 'search');
     assert.equal(JSON.parse(results[0].content).arrived, true);
     assert(text.includes(task.reply));
@@ -63,11 +88,6 @@ function completion({ messages, tools, model }, { task, calls }) {
   assert(tools.some(tool => tool.function.name === name));
   const args = {};
   if (name === 'navigate') Object.assign(args, { url: `${origin}/arrival.html`, newTab: false });
-  if (name === 'search') {
-    // Simulate a model reusing the expired pre-edit handle.
-    args.id = messages.find(m => m.tool_calls).tool_calls[0].function.arguments
-      ? JSON.parse(messages.find(m => m.tool_calls).tool_calls[0].function.arguments).id : '';
-  }
   if (label) {
     const targets = elements.filter(el => el.label === label);
     assert.equal(targets.length, 1, label);
@@ -81,10 +101,10 @@ function completion({ messages, tools, model }, { task, calls }) {
 
 let active;
 const server = createServer(async (req, res) => {
-  if (req.method === 'GET' && req.url === '/search?q=flights+Mumbai+to+Kolkata+1+Jan') {
+  if (req.method === 'GET' && ['/search?q=flights+Mumbai+to+Kolkata+1+Jan', '/search?q=hello'].includes(req.url)) {
     return res.writeHead(302, { Location: `${req.url}&source=web` }).end();
   }
-  if (req.method === 'GET' && req.url === '/search?q=flights+Mumbai+to+Kolkata+1+Jan&source=web') {
+  if (req.method === 'GET' && ['/search?q=flights+Mumbai+to+Kolkata+1+Jan&source=web', '/search?q=hello&source=web'].includes(req.url)) {
     return res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
       .end(fixture.toString().replace('Route number: 742', 'Search results'));
   }
@@ -155,17 +175,64 @@ async function openPanel(page) {
 
 async function measure(page, task) {
   await page.goto(`${origin}/benchmark.html`, { waitUntil: 'networkidle' });
+  if (task.name === 'retry') await page.locator('textarea[name=q]').fill('hello');
+  if (task.name === 'flight') await page.evaluate(() => {
+    const nextYear = new Date().getFullYear() + Number(new Date().getMonth() > 0 || new Date().getDate() > 1);
+    document.querySelector('main').outerHTML = `<form>
+      <label id="from">From</label><input role="combobox" aria-labelledby="from" aria-controls="suggestions">
+      <label id="to">To</label><input role="combobox" aria-labelledby="to" aria-controls="suggestions">
+      <ul id="suggestions" role="listbox"></ul>
+      <button type="button">Depart</button>
+      <button type="button" hidden aria-label="Friday, 1 January ${nextYear}">1</button>
+      <p></p></form><input id="departure"><input id="destination"><p id="result"></p>`;
+    const list = document.querySelector('ul');
+    const selected = [];
+    for (const input of document.querySelectorAll('[role=combobox]')) {
+      input.addEventListener('input', () => setTimeout(() => {
+        if (document.activeElement !== input) return;
+        for (const city of ['Muli (MUM)', input.value === 'Mumbai' ? 'Mumbai (BOM)' : 'Kolkata (CCU)']) {
+          const option = document.createElement('li');
+          option.setAttribute('role', 'option');
+          option.textContent = city;
+          option.addEventListener('click', () => {
+            selected.push(city);
+            input.value = city;
+            list.replaceChildren();
+          });
+          list.append(option);
+        }
+      }, 90));
+    }
+    const [depart, day] = document.querySelectorAll('form button');
+    depart.addEventListener('click', () => { day.hidden = false; });
+    day.addEventListener('click', () => {
+      document.querySelector('form p').textContent = selected.join(' to ') + ', 1 January';
+      day.hidden = true;
+    });
+  });
   let control = await openPanel(page);
   await control('textarea');
   await page.keyboard.insertText(task.prompt);
   const start = performance.now();
   await page.keyboard.press('Enter');
+  if (task.name === 'flight') {
+    await control('.action-pointer span', 'type', false);
+    await control('.action-pointer span', 'click', false);
+  }
   let index = 0;
   for (const [name, label, value] of task.steps) {
+    if (name === 'screenshot') {
+      await control('img[alt="Screenshot to share once"]', undefined, false);
+      assert.equal(active.calls, 1);
+      await control('button', 'Share once');
+      continue;
+    }
     if (name === 'read' || (task.name === 'search' && name === 'type')) continue;
     if (name === 'navigate' || name === 'search') {
-      if (task.name === 'search') {
-        await page.waitForURL(`${origin}/search?q=flights+Mumbai+to+Kolkata+1+Jan&source=web`, { timeout: budgetMs });
+      if (name === 'search') {
+        const query = task.name === 'search' ? 'flights+Mumbai+to+Kolkata+1+Jan' : 'hello';
+        await page.waitForURL(`${origin}/search?q=${query}&source=web`, { timeout: budgetMs });
+        assert.equal(await page.evaluate(() => sessionStorage.getItem('arrowClicks')), '1');
         assert.equal(await page.evaluate(() => sessionStorage.getItem('nativeSearch')), 'Search');
         await page.locator('opentabs-assistant').waitFor({ state: 'attached', timeout: budgetMs });
         control = await panel(page);
@@ -217,7 +284,8 @@ try {
   await cp('.output/chrome-mv3', extension, { recursive: true });
   const path = join(extension, 'manifest.json');
   const manifest = JSON.parse(await readFile(path, 'utf8'));
-  manifest.host_permissions = ['http://127.0.0.1/*'];
+  // Temporary isolated profile only: captureVisibleTab requires activeTab or <all_urls>.
+  manifest.host_permissions = ['<all_urls>'];
   const assistant = manifest.content_scripts.find(script => script.js.includes('content-scripts/assistant.js'));
   assistant.matches = ['http://127.0.0.1/benchmark.html', 'http://127.0.0.1/arrival.html'];
   assistant.include_globs = [`${origin}/benchmark.html`, `${origin}/arrival.html`];
@@ -228,7 +296,7 @@ try {
   });
   const worker = browser.serviceWorkers()[0] ?? await browser.waitForEvent('serviceworker');
   await worker.evaluate(baseUrl => chrome.storage.local.set({
-    openAiCompatibleProvider: { baseUrl, apiKey: '', model: 'benchmark' },
+    openAiCompatibleProvider: { baseUrl, apiKey: '', model: 'benchmark', chatMetadata: { id: 'benchmark', imageInput: true } },
   }), `${origin}/v1`);
   const rows = [];
   for (let round = 1; round <= repeats; round++) {

@@ -1,8 +1,27 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { requestedHome, requestedQuery, routineAction, sameSearch, suspiciousPage } from '../src/agent/routine.ts';
-import { nextDecision } from '../src/agent/loop.ts';
+import { nextDecision, localSearch } from '../src/agent/loop.ts';
+import { availableFunctions } from '../src/agent/tools.ts';
 import { nextReminder } from '../src/settings/reminders.ts';
+
+test('offer only compatible handles and plan unambiguous literal searches locally', () => {
+  const field = { id: '2.1', role: 'textbox', search: true, filled: false };
+  const elements = [field, { id: '2.2', role: 'button' }];
+  const context = { steps: [], browserMode: true, observation: { currentPage: { elements } } };
+  const tools = () => new Map(availableFunctions(context.observation).map(t => [t.function.name, t.function.parameters]));
+  assert.deepEqual(tools().get('click').properties.id.enum, ['2.2']);
+  assert.deepEqual(tools().get('type').properties.id.enum, ['2.1']);
+  for (const name of ['select', 'search', 'attach']) assert.ok(!tools().has(name));
+  assert.equal(localSearch(context, 'search hello').action.text, 'hello');
+  for (const goal of ['search hello and open it', 'search on another site', 'search token', 'search hello then stop']) {
+    assert.equal(localSearch(context, goal), undefined);
+  }
+  field.searchReady = true;
+  assert.deepEqual(tools().get('search').properties.id.enum, ['2.1']);
+  elements.push({ ...field, id: '2.3' });
+  assert.equal(localSearch(context, 'search hello'), undefined);
+});
 
 test('routine searches stay within the submitted goal, route and date', () => {
   const goal = 'Search Google for flights from Mumbai to Kolkata on 1 Jan';

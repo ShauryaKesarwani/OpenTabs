@@ -37,28 +37,34 @@ See [PROJECT_BRIEF.md](PROJECT_BRIEF.md) for scope and acceptance checks.
 - [x] Add per-site right Ctrl hold, Enter to send and Shift+Enter for a new line.
 - [ ] Verify overlay behavior during navigation and on restricted pages.
 - [ ] Make the character draggable and customizable. Persist position, respect reduced motion and avoid covering active fields.
-- [ ] Extend the verified cursor, target outlines and action summaries from the demo to agent tools. Include failure and keyboard cancel states.
+- [x] Show a virtual cursor, action label and target outline for typing, clicking, selecting and searching. Recheck the element after the animation.
+- [ ] Add cursor failure states and keyboard cancellation while focus is outside the panel.
 - [ ] Add reload and scoped close-tab actions with revalidation. Keep unrelated tabs untouched.
 - [ ] Investigate native Zen, Firefox and Chrome split views for named tabs. Detect per-browser API support and explain when manual placement is needed.
 - [ ] Add browser-specific tab unloading/discard where supported. Match the requested tab, confirm ambiguous matches and protect active tabs, playing media and unsaved work.
 - [ ] Handle SPA changes, open shadow roots, frames with explicit access, downloads and unsupported widgets. Document handoffs for protected pages, CAPTCHA and native dialogs.
-- [ ] Add active-tab-only screenshot fallback with scaling, redaction, vision checks and explicit sharing. Never silently switch tabs for capture.
+- [x] Add active-tab-only screenshot fallback with scaling, field masking, vision checks and one-time preview approval.
 
 ## Agent MVP
 
 - [x] Add a bounded agent loop, typed decisions, questions, todos and deterministic mock checks.
 - [x] Checkpoint task progress and stop safely on cancellation, navigation, worker restart and stale targets.
 - [x] Verify the second local page stays untouched after interrupting the demo.
-- [x] Require one-time approval for editing, clicking, switching and navigating. Validate model arguments.
+- [x] Drive routine steps in the worker. Validate model arguments and require one-time approval outside bounded search, homepage and browsing actions.
+- [x] Add redacted console diagnostics for provider, tool, target, route and handoff failures.
+- [x] Restrict model tool targets to compatible IDs. Run literal searches locally and verify blank and prefilled `search hello` with a hidden duplicate and a visible arrow.
+- [x] Open directly after cross-site setup and verify the compact listening orb, synthetic voice-to-task and SPA read in Chromium.
 - [ ] Expand hostile-page and permission-revocation tests. Verify native Firefox data grants.
-- [x] Continue approved navigation and tab switches using expiring, destination-bound handoffs. Allow & continue authorizes one fresh observation. Paused or redirected tasks require Resume.
+- [x] Continue approved navigation and tab switches using expiring handoffs. Preserve automatic search continuation across tracking-only redirects.
 - [x] Save incomplete requests in the background. Restore the open panel and conversation across reloads and foreground tabs. Verify Firefox history after reload and Chromium automatic continuation.
 - [x] Use reviewed native GET search forms after typing. Benchmark duplicate URL suppression, automatic arrival, reload and history on a controlled fixture.
 - [x] Reopen the panel on permitted destinations and carry bounded conversation context across same-tab navigation, new tabs and switches. Verify with a Chromium mock provider.
-- [x] Tolerate unrelated DOM updates, reject changed targets and refresh a stale description once before approval. Test the Kolkata tool call on a dynamic fixture.
+- [x] Recover stale targets before dispatch with two bounded refreshes. Test remounted search inputs and changed hidden parameters in Chromium.
 - [x] Retry dropped History reads, isolate malformed entries and test session history in Firefox and Chromium.
 - [ ] Confirm History on the affected profile and exercise dynamic travel widgets on live sites.
-- [ ] Add pause/resume for interrupted in-page tasks. Reconcile uncertain effects with the page and user before continuing; never replay writes or reuse old approvals.
+- [x] Support multiple provider response shapes, report specific validation failures and request one corrected response before dispatch.
+- [x] Match flight fields, delayed airport suggestions and departure days in a controlled fixture. Test the Mumbai → Kolkata direction and a misleading Muli option.
+- [ ] Reconcile uncertain effects after interruption beyond the initial planning step; never replay writes or reuse old approvals.
 - [x] Run a repeatable local benchmark for task completion, wrong actions, provider calls and latency (`scripts/benchmark.mjs`).
 - [ ] Benchmark live provider accuracy, cost and latency against the same fixtures before adding reasoning or hybrid routing. Compare indexed targeting with a second planning model only with separate destination consent.
 - [x] Show last-call token use and remaining context from reported usage and model limits, with labeled estimates and manual window settings.
@@ -106,6 +112,7 @@ See [PROJECT_BRIEF.md](PROJECT_BRIEF.md) for scope and acceptance checks.
 ## Later integrations and release
 
 - [ ] Verify official ChatGPT sign-in eligibility, redirects and entitlement independently of memory import.
-- [ ] Explore browser-open reminders, meeting alerts and recurring schedules with alarms, time zones, missed-run recovery and notification consent. Make proactive suggestions explicitly opt-in.
+- [x] Add one local alarm with optional recurrence, missed-run handling, toolbar badge and opt-in unfinished-chat nudges.
+- [ ] Explore meeting alerts, time zones, notification consent and scheduled task execution.
 - [ ] Evaluate an optional native companion and authenticated MCP bridge with pairing, per-client scopes and the same executor approvals. No mandatory backend or unauthenticated listeners.
 - [ ] Run cross-browser packaging, extension-store disclosure, CSP, dependency, privacy, licensing and distribution reviews. Verify accessibility and real browser permission prompts.

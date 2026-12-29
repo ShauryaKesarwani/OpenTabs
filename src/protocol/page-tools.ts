@@ -15,4 +15,6 @@ export const pageAction = z.discriminatedUnion('tool', [
 
 export type PageAction = z.infer<typeof pageAction>;
 
-export const describeTarget = z.strictObject({ tool: z.literal('describe'), id });
+export const describeTarget = z.strictObject({ tool: z.literal('describe'), id,
+  preview: z.enum(['click', 'type', 'select', 'search']).optional(),
+  expectedText: z.string().min(1).max(2000).optional() });

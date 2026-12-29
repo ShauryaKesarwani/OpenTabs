@@ -1,4 +1,5 @@
-import { getRole, isDisabled } from 'dom-accessibility-api';
+import { computeAccessibleName, getRole, isDisabled } from 'dom-accessibility-api';
+import { travelField } from '../agent/travel.ts';
 import type { PageAction } from '../protocol/page-tools.ts';
 import { articleText } from './page-text.ts';
 import { searchForm } from './search-form.ts';
@@ -49,8 +50,10 @@ export function inspectTarget(element: Element) {
   if (element.closest(`${excluded},:disabled,[readonly],[aria-disabled="true" i],a`) ||
       !visible(element) || getComputedStyle(element).pointerEvents === 'none') return;
 
-  const label = !field ? compact(element.ariaLabel || nameOf(element) || element.title) :
-    compact(element.getAttribute('aria-label') || nameOf(field.labels?.[0]) || element.getAttribute('placeholder') ||
+  const labelled = element.hasAttribute('aria-labelledby') ? computeAccessibleName(element) : '';
+  const label = !field ? compact(labelled || element.ariaLabel || nameOf(element) || computeAccessibleName(element) || element.title) :
+    compact(labelled || element.getAttribute('aria-label') || nameOf(field.labels?.[0]) ||
+      (field.labels?.length ? computeAccessibleName(field) : '') || element.getAttribute('placeholder') ||
       (getRole(element) === 'searchbox' ? 'Search' : ''));
   const metadata = ['id','name','type','autocomplete','placeholder','aria-label','title','data-testid']
     .map(key => element.getAttribute(key)).join(' ');
@@ -64,17 +67,22 @@ export function inspectTarget(element: Element) {
   };
 
   if (!field) {
-    // No form controls, declarative commands, inline handlers or free-form action names.
+    // Only non-submitting widget controls can be used inside forms.
     const option = element.matches('[role=option]') && element.closest('[role=listbox]') &&
       /^[\p{L}\d ,.'’()–-]{1,80}$/u.test(label) && !/buy|pay|delete|submit|book|confirm|send/i.test(label);
-    const visibleLabel = nameOf(element);
-    if ((native && (native.form || (native.hasAttribute('type') && native.type !== 'button'))) ||
-        element.closest('form,label,[onclick]') ||
-        element.matches('[form],[formaction],[command],[popovertarget],[aria-labelledby],[href]') ||
+    const visibleLabel = compact(element.innerText);
+    const flightSearch = /^(?:search flights|find flights)$/i.test(label);
+    const picker = !!travelField(label) && !/pay|buy|delete|book|submit|confirm|send|account|log in/i.test(label);
+    const day = calendarDay.test(label);
+    if ((native && (native.form || native.hasAttribute('type')) && native.type !== 'button') ||
+        (element.closest('form') && !(option || picker || day || flightSearch || /^(?:next|previous) month$/i.test(label))) ||
+        element.closest('label,[onclick],form:has(input[type=password i])') ||
+        element.matches('[form],[formaction],[command],[popovertarget],[href]') ||
         element.querySelector('a,input,textarea,button,select') ||
-        !(option || benign.test(label) || calendarDay.test(label)) ||
-        (visibleLabel && visibleLabel !== label && !(calendarDay.test(label) && /^\d{1,2}$/.test(visibleLabel)))) return;
-    return { ...scope, role: 'button' as const, label, element, original: native?.value ?? visibleLabel };
+        !(option || picker || benign.test(label) || day) ||
+        (visibleLabel && visibleLabel !== label && !(day && /^\d{1,2}$/.test(visibleLabel)) &&
+          !(picker && label.includes(visibleLabel)))) return;
+    return { ...scope, role: 'button' as const, label, element, option: !!option, original: native?.value ?? visibleLabel };
   }
 
   if (element instanceof HTMLSelectElement) {
@@ -88,7 +96,7 @@ export function inspectTarget(element: Element) {
   }
   if (!(element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) ||
       !['text', 'search', 'textarea', 'email', 'date'].includes(element.type) ||
-      element.matches('[aria-labelledby],[inputmode=numeric],[oninput],[onchange]') ||
+      element.matches('[inputmode=numeric],[oninput],[onchange]') ||
       sensitive.test(nameOf(element.labels?.[0])) ||
       !['', 'off', 'on', 'name', 'email', 'given-name', 'family-name'].includes(element.autocomplete) ||
       element.form?.querySelector('input[type=password i],input[autocomplete=one-time-code i]')) return;
@@ -150,6 +158,8 @@ export function readContext(handles: Map<string, Target>, { mode = 'viewport', o
       const id = `${prefix}.${handles.size + 1}`;
       handles.set(id, target);
       elements.push({ id, role: target.role, label: target.label,
+        ...(target.role === 'button' && target.option && { option: true }),
+        ...(target.role === 'textbox' && target.element.matches('[role=combobox],[aria-autocomplete]') && { combo: true }),
         ...(target.role !== 'button' && { filled: !!target.element.value }),
         ...(target.role === 'textbox' && target.search && { search: true }),
         ...(target.role === 'select' && { options: target.options }),

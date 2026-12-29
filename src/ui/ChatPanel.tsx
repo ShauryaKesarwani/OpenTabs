@@ -39,8 +39,7 @@ export function ChatPanel({ id, headingId, open, demo, close, view, openVersion 
     chatId.current = chat?.id ?? newId();
     const transcript = chat?.messages ?? [];
     setMessages(transcript);
-    if (transcript.at(-1)?.role === 'user') setNotice('Previous request paused. Check the page before continuing.');
-    else setNotice('');
+    setNotice('');
     track(true);
 
     setError('');
@@ -131,7 +130,7 @@ export function ChatPanel({ id, headingId, open, demo, close, view, openVersion 
     let current = true;
     let timer: ReturnType<typeof setTimeout>;
     const { baseUrl, model } = provider;
-    function check() {
+    function check(attempt = 0) {
       if (document.hidden) return;
       void agentMessage({ type: 'agent-offer', documentKey, baseUrl, model }).then(reply => {
         if (!current) return;
@@ -143,14 +142,18 @@ export function ChatPanel({ id, headingId, open, demo, close, view, openVersion 
         setOffer(next);
         clearTimeout(timer);
         if (next) timer = setTimeout(() => setOffer(null), next.expires - Date.now());
+        else if (attempt < 3 && (messages.at(-1)?.role === 'user' || 'error' in reply)) {
+          timer = setTimeout(() => check(attempt + 1), 300 * (attempt + 1));
+        }
       });
     }
     check();
-    document.addEventListener('visibilitychange', check);
+    const recheck = () => check();
+    document.addEventListener('visibilitychange', recheck);
     return () => {
       current = false;
       clearTimeout(timer);
-      document.removeEventListener('visibilitychange', check);
+      document.removeEventListener('visibilitychange', recheck);
     };
   }, [open, provider, loadingProvider, pending, openVersion]);
 
@@ -181,7 +184,7 @@ export function ChatPanel({ id, headingId, open, demo, close, view, openVersion 
   async function run(request: AgentRequest) {
     const task = active.current;
     if (!task) return;
-    const reply = await agentMessage(request);
+    const reply = await agentMessage(request, () => active.current === task);
     if (active.current === task && 'turn' in reply) {
       if (reply.usage) setUsage(reply.usage);
       setProgress(reply);

@@ -1,6 +1,6 @@
 import { browser } from 'wxt/browser';
 import type { Continuation } from './continuation';
-import { sameSearch } from './routine';
+import { sameSearch, sameLanding } from './routine';
 import { trace } from './diagnostics';
 
 // Serialize browser dispatch with destination events and one-shot claims. In particular,
@@ -45,18 +45,22 @@ export function installHandoffs() {
     await persist();
   });
   browser.tabs.onRemoved.addListener(id => void ordered(() => replace(id)));
-  browser.tabs.onUpdated.addListener((id, change) => {
+  browser.tabs.onUpdated.addListener((id, change, tab) => {
     if (!change.url && !change.status) return;
     void ordered(async () => {
       const item = peek(id);
       if (!item) return;
-      if (item.arriving && change.url && change.url !== item.url && /^https?:\/\//.test(change.url)) {
+      if (tab.url === 'about:blank' || change.url === 'about:blank') return;
+      if (change.url && change.url !== item.url && /^https?:\/\//.test(change.url) &&
+          (item.arriving || sameLanding(item.url, change.url))) {
         const url = new URL(change.url);
         if (url.username || url.password) return replace(id);
-        const automatic = !!item.auto && item.action.tool === 'search' && sameSearch(item.url, url.href);
+        const automatic = !!item.auto && (sameLanding(item.url, url.href) ||
+          (item.action.tool === 'search' && sameSearch(item.url, url.href)));
         trace('handoff.redirect', { tab: id, automatic });
         await replace(id, { ...item, url: url.href, auto: automatic, redirected: true, arriving: change.status !== 'complete' });
-      } else if ((change.url && change.url !== item.url) || (change.status === 'loading' && !item.arriving)) {
+      } else if (change.url && change.url !== item.url) {
+        trace('handoff.drop', { tab: id, reason: 'unplanned-navigation' });
         await replace(id);
       } else if (change.status === 'complete' && item.arriving) {
         await replace(id, { ...item, arriving: false });

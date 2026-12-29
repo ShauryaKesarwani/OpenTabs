@@ -6,22 +6,23 @@ import type { PageAction } from '../protocol/page-tools';
 import { getDocumentFile, listDocuments } from '../documents';
 import { providerPermission } from '../settings/provider';
 import { trace } from '../agent/diagnostics';
-import { routineAction } from '../agent/routine';
+import { literalQuery, routineAction } from '../agent/routine';
+import { travelField } from '../agent/travel';
 
 export class TaskError extends Error {}
 export class StaleTarget extends TaskError {}
 
 export type Scope = { tabId: number; windowId: number; url: string; documentKey: string; documentId?: string };
 
-export function browserExecutor(scope: Scope, signal: AbortSignal, goal: string, suspicious: boolean) {
+export function browserExecutor(scope: Scope, signal: AbortSignal, goal: string, suspicious: boolean, taskId: string, plannedTravel: boolean) {
   const origin = new URL(scope.url).origin;
-  async function page(action: PageAction | { tool: 'describe'; id: string } |
+  async function page(action: PageAction | { tool: 'describe'; id: string; expectedText?: string; preview?: string } |
     { tool: 'prepare-file'; label: string } |
     { type: 'attach-once'; ticket: string; index: number; name: string; mime: string; bytes: string }) {
     signal.throwIfAborted();
     const tool = 'tool' in action ? action.tool : action.type;
     const message = {
-      type: 'agent-page', documentKey: scope.documentKey, url: scope.url, action,
+      type: 'agent-page', documentKey: scope.documentKey, url: scope.url, action, taskId,
     };
     let result: unknown;
     // The document key and exact location are independently checked by the top frame.
@@ -55,7 +56,10 @@ export function browserExecutor(scope: Scope, signal: AbortSignal, goal: string,
       throw new TaskError('The page operation could not be verified. Check the field before retrying.');
     }
     if (tool === 'read' && 'elements' in result && Array.isArray(result.elements)) {
-      trace('page.snapshot', { tab: scope.tabId, count: result.elements.length });
+      const fields = result.elements.map(e => travelField(e.label));
+      trace('page.snapshot', { tab: scope.tabId, count: result.elements.length,
+        from: fields.filter(f => f === 'from').length, to: fields.filter(f => f === 'to').length,
+        date: fields.filter(f => f === 'date').length, options: result.elements.filter(e => e.option).length });
     }
     return result;
   }
@@ -66,7 +70,7 @@ export function browserExecutor(scope: Scope, signal: AbortSignal, goal: string,
     return tabPage(open, action);
   }
 
-  async function prompt(action: Action): Promise<Progress['prompt']> {
+  async function prompt(action: Action, preview = false): Promise<Progress['prompt']> {
     if (action.tool === 'ask') return { kind: 'question', text: action.question, choices: action.choices };
     let text: string;
     let destination: string | undefined;
@@ -83,19 +87,23 @@ export function browserExecutor(scope: Scope, signal: AbortSignal, goal: string,
         text: `${origin}\nAttach to: ${target.label}\nThis site can read or upload your file immediately.` };
     }
     if (action.tool === 'search') {
-      const target = await page({ tool: 'describe', id: action.id });
+      const target = await page({ tool: 'describe', id: action.id, ...(preview && { preview: action.tool }) });
       evidence = target;
       if (!('search' in target) || typeof target.search !== 'string' || new URL(target.search).origin !== origin ||
           !('query' in target) || typeof target.query !== 'string') {
-        throw new TaskError('No eligible search form. Check the query and press Search on the page.');
+        trace('search.unavailable', { tab: scope.tabId, reason: 'searchBox' in target ? 'query-not-verified' : 'not-native-search' });
+        throw new StaleTarget('No verified search field. The page may use a custom search widget.');
       }
       destination = target.search;
       const url = new URL(destination);
       text = `Search this site for ${JSON.stringify(target.query)}?\n${url.origin}${url.pathname}`;
     } else if (action.tool === 'click' || action.tool === 'type' || action.tool === 'select') {
-      const target = await page({ tool: 'describe', id: action.id });
+      const target = await page({ tool: 'describe', id: action.id,
+        ...(preview && { preview: action.tool }),
+        ...(action.tool === 'type' && action.text === literalQuery(goal) && { expectedText: action.text }) });
       evidence = target;
       if (!('label' in target) || typeof target.label !== 'string' || !target.label.trim()) throw new Error('Stale target');
+      if (action.tool === 'type' && 'matchesSearch' in target && target.matchesSearch === true) return;
       text = `${origin}\n${action.tool === 'click' ? 'Click' : 'Replace text in'}: ${target.label.slice(0, 200)}`;
       if (action.tool === 'type') text += `\nText: ${JSON.stringify(action.text)}`;
       if (action.tool === 'select') {
@@ -117,7 +125,7 @@ export function browserExecutor(scope: Scope, signal: AbortSignal, goal: string,
       destination = url.href;
       text = `Switch to tab ${action.tabId}?\n${destination}`;
     } else return;
-    const automatic = !suspicious && routineAction(goal, action, evidence, destination);
+    const automatic = !suspicious && routineAction(goal, action, evidence, destination, plannedTravel);
     if (suspicious) text = `Possible instructions in page content. Check this action against your request.\n${text}`;
     if (destination) {
       const access = await browser.permissions.contains({ origins: [providerPermission(destination)] });
@@ -129,7 +137,7 @@ export function browserExecutor(scope: Scope, signal: AbortSignal, goal: string,
     return { kind: 'approval', text, choices: ['Allow once', 'Decline'], destination, automatic };
   }
 
-  async function execute(action: Action, requested?: Progress['prompt'], answer?: string) {
+  async function execute(action: Exclude<Action, { tool: 'screenshot' }>, requested?: Progress['prompt'], answer?: string) {
     if (action.tool === 'attach') {
       const approval = requested?.attachment;
       if (requested?.kind !== 'attachment' || !approval || !answer ||
@@ -145,12 +153,17 @@ export function browserExecutor(scope: Scope, signal: AbortSignal, goal: string,
     }
     if (action.tool === 'switch_tab' || action.tool === 'navigate') await page({ tool: 'read' });
     // Recompute the approval at execution time. The model cannot supply the confirmation.
-    const required = await prompt(action);
+    const required = await prompt(action, true);
     signal.throwIfAborted();
+    if (action.tool === 'type' && !required) return { verified: true, searchReady: true, unchanged: true };
     if (required?.kind === 'approval' && (requested?.kind !== 'approval' ||
         required.text !== requested.text || required.destination !== requested.destination ||
         (requested.automatic ? !required.automatic : !answer || !required.choices.includes(answer) || answer === 'Decline'))) {
       throw new StaleTarget('The destination or action changed before execution.');
+    }
+    if (['type', 'select', 'click', 'search'].includes(action.tool)) {
+      await new Promise(resolve => setTimeout(resolve, 145));
+      signal.throwIfAborted();
     }
     switch (action.tool) {
       case 'ask': return { answer };
@@ -161,6 +174,7 @@ export function browserExecutor(scope: Scope, signal: AbortSignal, goal: string,
         if (!url) throw new TaskError('Search destination unavailable.');
         const result = await page(action);
         if (!('dispatched' in result) || !result.dispatched) throw new TaskError('Check whether the search ran.');
+        trace('search.dispatch', { tab: scope.tabId, tool: 'method' in result && result.method === 'click' ? 'click' : 'requestSubmit' });
         return { tabId: scope.tabId, url };
       }
       case 'wait':

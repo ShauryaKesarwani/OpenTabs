@@ -19,11 +19,14 @@ export function searchForm(field: HTMLInputElement | HTMLTextAreaElement) {
       params.append(field.name, field.value);
       continue;
     }
+    if (control instanceof HTMLFieldSetElement || control instanceof HTMLOutputElement) continue;
     if (!(control instanceof HTMLInputElement || control instanceof HTMLButtonElement)) return;
     if (control.type === 'button' || control.type === 'reset') continue;
     if (control.type === 'submit') {
-      const label = control.ariaLabel || (control instanceof HTMLInputElement ? control.value : control.innerText);
+      const label = control.ariaLabel || (control instanceof HTMLInputElement ? control.value : control.innerText) || control.title;
       if (!button && /^(?:[\w-]+ )?search$/i.test(label.trim()) &&
+          control.getClientRects().length && getComputedStyle(control).visibility === 'visible' &&
+          !control.closest('[hidden],[inert],[aria-hidden=true i]') &&
           !/password|token|secret|auth|credential|email|session|csrf/i.test(control.name) &&
           !control.matches('[formaction],[formmethod],[formtarget],[formnovalidate],[onclick]')) {
         button = control;
@@ -31,6 +34,7 @@ export function searchForm(field: HTMLInputElement | HTMLTextAreaElement) {
       }
       continue;
     }
+    if (!control.name && control.type === 'text' && !control.getClientRects().length) continue;
     if (control.type !== 'hidden' || control.name === field.name ||
         /password|token|secret|auth|credential|email|session|csrf/i.test(control.name)) return;
     if (control.name) params.append(control.name, control.value);

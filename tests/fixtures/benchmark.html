@@ -10,12 +10,17 @@
   <p id="result"></p>
   <form action="/search" method="get" role="search">
     <textarea name="q" aria-label="Search" role="combobox"></textarea>
-    <input type="submit" value="Search">
+    <input hidden type="submit" value="Search">
+    <button type="submit" aria-label="Search" value="Search" id="search-arrow">→</button>
+    <input type="submit" value="I'm Feeling Lucky">
   </form>
 </main>
 <script>
   const actions = [];
   const planner = document.querySelector('main');
+  document.querySelector('#search-arrow').addEventListener('click', () => {
+    sessionStorage.setItem('arrowClicks', String(Number(sessionStorage.getItem('arrowClicks')) + 1));
+  });
   document.querySelector('form').addEventListener('submit', event => {
     sessionStorage.setItem('nativeSearch', event.submitter?.value ?? 'missing');
   });

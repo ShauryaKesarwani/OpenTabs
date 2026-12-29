@@ -1,10 +1,25 @@
 import { describeTarget, pageAction } from '../protocol/page-tools.ts';
 import { inspectTarget, readContext, type Target } from './page-context.ts';
 
-export function createPageTools() {
+function waitForOptions(field: HTMLElement) {
+  const ready = () => {
+    const list = document.getElementById(field.getAttribute('aria-controls') ?? '') ?? document;
+    return [...list.querySelectorAll('[role=option]')].some(element => element.getClientRects().length);
+  };
+  if (ready()) return;
+  return new Promise<void>(resolve => {
+    const finish = () => { observer.disconnect(); clearTimeout(timer); resolve(); };
+    const observer = new MutationObserver(() => { if (ready()) finish(); });
+    const timer = setTimeout(finish, 900);
+    observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden','aria-expanded'] });
+  });
+}
+
+export function createPageTools(preview?: (target: HTMLElement, tool: string) => void) {
   const handles = new Map<string, Target>();
   type Textbox = Extract<Target, { role: 'textbox' }>;
   let typedSearch: { target: Textbox; query: string; url: string } | undefined;
+  let owner: string | undefined;
 
   // Controlled widgets sometimes remount their input during the input event.
   // Recover only the query provenance, never an old handle or approval.
@@ -45,15 +60,24 @@ export function createPageTools() {
     window.removeEventListener('hashchange', invalidate);
   }
 
-  return async (request: unknown): Promise<unknown> => {
+  return async (request: unknown, taskId?: string): Promise<unknown> => {
     const action = pageAction.safeParse(request).data ?? describeTarget.safeParse(request).data;
     if (!action) return { error: 'Invalid page request.' };
+    if (taskId !== owner) {
+      invalidate();
+      typedSearch = undefined;
+      owner = taskId;
+    }
     try {
       if (action.tool === 'read') {
         invalidate();
         url = location.href;
         reconcileSearch();
         const snapshot = readContext(handles, action);
+        if (typedSearch) {
+          const field = snapshot.elements.find(item => handles.get(item.id)?.element === typedSearch?.target.element);
+          if (field && 'search' in field && field.search) Object.assign(field, { searchReady: true });
+        }
         observer.observe(document, { subtree: true, childList: true });
         window.addEventListener('pagehide', invalidate);
         window.addEventListener('popstate', invalidate);
@@ -85,7 +109,18 @@ export function createPageTools() {
         invalidate();
         return { stale: true, reason: 'search', error: 'Search changed.' };
       }
+      if (action.tool === 'describe' && current.role === 'textbox' && current.search &&
+          action.expectedText && current.original === action.expectedText) {
+        typedSearch = { target: current, query: action.expectedText, url };
+        return { label: current.label, matchesSearch: true };
+      }
+      if (action.tool === 'describe' && action.preview) {
+        const button = action.preview === 'search' && current.role === 'textbox' && current.search?.button;
+        preview?.(button || current.element, action.preview);
+      }
       if (action.tool === 'describe') return { label: current.label,
+        ...(current.role === 'button' && current.option && { option: true }),
+        ...(current.role === 'textbox' && current.element.type === 'date' && { format: 'YYYY-MM-DD' }),
         ...(current.role === 'textbox' && current.search && { searchBox: true, filled: !!current.original }),
         ...(current.role === 'textbox' && current.search && current.original.trim() &&
           typedSearch?.target.element === current.element && typedSearch.query === current.original && {
@@ -100,8 +135,9 @@ export function createPageTools() {
             !current.original.trim() || search.destination !== previous.search?.destination ||
             search.button !== previous.search.button) return { stale: true, reason: 'search', error: 'Search changed.' };
         typedSearch = undefined;
-        HTMLFormElement.prototype.requestSubmit.call(search.form, search.button);
-        return { dispatched: true };
+        if (search.button) search.button.click();
+        else HTMLFormElement.prototype.requestSubmit.call(search.form);
+        return { dispatched: true, method: search.button ? 'click' : 'requestSubmit' };
       }
       if (action.tool === 'select' && current.role === 'select' && previous.role === 'select') {
         const option = previous.options.find(item => item.index === action.index);
@@ -131,15 +167,25 @@ export function createPageTools() {
           probe.value = action.text;
           if (!probe.value) return { error: 'Use a valid YYYY-MM-DD date.' };
         }
+        const combo = !current.search && field.matches('[role=combobox],[aria-autocomplete],[aria-controls]');
+        if (combo) {
+          field.focus({ preventScroll: true });
+          const focused = inspectTarget(field);
+          if (!focused || focused.role !== 'textbox' || focused.label !== current.label ||
+              focused.form !== current.form || field.value !== current.original || location.href !== url) {
+            return { stale: true, reason: 'identity', error: 'Field changed on focus.' };
+          }
+        }
         // Use the native setter so controlled inputs see the change through their input handler.
         const prototype = field instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
         Object.getOwnPropertyDescriptor(prototype, 'value')!.set!.call(field, action.text);
         field.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true, inputType: 'insertReplacementText', data: action.text }));
         if (field.type === 'date') field.dispatchEvent(new Event('change', { bubbles: true }));
+        if (combo) await waitForOptions(field);
         typedSearch = current.search ? { target: current, query: action.text, url } : undefined;
         reconcileSearch();
         return typedSearch || (field.isConnected && location.href === url && field.value === action.text)
-          ? { verified: true, ...(current.search && { searchReady: true }) }
+          ? { verified: true, ...(combo && { combo: true }), ...(current.search && { searchReady: true }) }
           : { error: 'Could not verify the edit. Read the page again.' };
       }
       return { error: 'Wrong action for this target.' };

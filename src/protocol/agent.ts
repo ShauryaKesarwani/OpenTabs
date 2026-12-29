@@ -5,7 +5,7 @@ const pageUrl = z.string().max(65536);
 const task = { taskId: z.uuid(), documentKey: z.uuid(), pageUrl };
 const provider = { baseUrl: z.string().max(2048), model: z.string().max(200) };
 export const agentRequest = z.discriminatedUnion('type', [
-  z.strictObject({ type: z.literal('agent-start'), ...task, browserMode: z.boolean(),
+  z.strictObject({ type: z.literal('agent-start'), ...task, browserMode: z.boolean(), reconnect: z.literal(true).optional(),
     ...provider, chatId: z.uuid(),
     messages: z.array(z.strictObject({ role: z.enum(['user', 'assistant']), content: z.string().min(1).max(8000) }))
       .min(1).max(16).refine((items) => items.at(-1)?.role === 'user') }),
@@ -25,7 +25,7 @@ export type Progress = {
   turn: string;
   status: string;
   todos: string[];
-  prompt?: { kind: 'approval' | 'question' | 'attachment'; text: string; choices: string[]; destination?: string; automatic?: boolean;
+  prompt?: { kind: 'approval' | 'question' | 'attachment'; text: string; choices: string[]; destination?: string; automatic?: boolean; preview?: string;
     attachment?: { ticket: string; index: number; files: { id: string; label: string }[] } };
 };
 export type Offer = Pick<AgentStart, 'chatId' | 'messages'> & {

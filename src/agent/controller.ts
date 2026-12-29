@@ -1,12 +1,15 @@
 import { browser } from 'wxt/browser';
 import { agentRequest, type AgentReply, type AgentStart, type Progress } from '../protocol/agent';
 import { agentProvider } from '../providers/agent';
+import { DecisionError } from '../providers/decision';
+import { modelSupport } from '../providers/model-catalog';
+import { previewScreen } from '../browser/screenshot';
 import { getProviderSettings } from '../settings/provider';
 import { canShareContext, ensureAccess } from '../settings/browser-context';
 import { browserExecutor, StaleTarget, TaskError, type Scope } from '../browser/agent-executor';
 import { remember, relevantMemories } from '../memory';
-import { completedSteps, nextDecision, type Context, type Decision } from './loop';
-import { checkpoint as save, recoverCheckpoints } from './checkpoint';
+import { completedSteps, localSearch, nextDecision, type Context, type Decision } from './loop';
+import { canRestart, checkpoint as save, recoverCheckpoints } from './checkpoint';
 import { matches, resumedContext, type Continuation } from './continuation';
 import { installHandoffs, ordered, peek, replace } from './handoffs';
 import { follow } from '../browser/panel-session';
@@ -14,8 +17,9 @@ import { openPanel } from '../browser/open-panel';
 import { recordChat } from './chats';
 import { trace } from './diagnostics';
 import { suspiciousPage } from './routine';
+import { travelStep, travelPage } from './travel';
 
-type Pending = Extract<Decision, { action: unknown }> & Progress;
+type Pending = Extract<Decision, { action: unknown }> & Progress & { plannedTravel?: boolean };
 type Task = {
   start: AgentStart;
   goal: string;
@@ -54,13 +58,14 @@ async function advance(task: Task, pending?: Pending, answer?: string): Promise<
   if (!settings || settings.baseUrl !== start.baseUrl || settings.model !== start.model) {
     throw new TaskError('Provider changed. Reopen the panel before continuing.');
   }
-  if (!pending && !task.privateTab && !task.refreshes) await recordChat(start, scope.tabId);
+  if (!pending && !task.privateTab && !task.refreshes && !context.steps.length) await recordChat(start, scope.tabId);
   if (start.browserMode && !(pending ? await canShareContext() : await ensureAccess('page', signal))) {
     await cancel(task, 'no permission');
     return { error: 'Page sharing was not granted. No further actions were taken.' };
   }
-  const executor = () => browserExecutor(scope, signal, task.privateTab ? '' : task.goal, suspiciousPage(context.observation));
-  const tools = executor();
+  const executor = (plannedTravel = false) => browserExecutor(scope, signal, task.privateTab ? '' : task.goal,
+    suspiciousPage(context.observation), start.taskId, plannedTravel);
+  const tools = executor(pending?.plannedTravel);
   if (pending) {
     if ((pending.prompt?.kind === 'approval' && answer === 'Decline') ||
         (pending.prompt?.kind === 'attachment' && answer === 'Decline')) {
@@ -93,13 +98,25 @@ async function advance(task: Task, pending?: Pending, answer?: string): Promise<
           if (task.stopped) await replace(target.tabId);
           // A tab with an already open panel may have checked before the handoff existed.
           else if (action.tool === 'switch_tab') void openPanel(target.tabId, undefined, target.url);
+          else {
+            // Loading may have finished while the worker was persisting this handoff.
+            const tab = await browser.tabs.get(target.tabId).catch(() => undefined);
+            if (tab?.active && tab.status === 'complete' && tab.url === target.url) {
+              void openPanel(target.tabId, undefined, target.url);
+            }
+          }
         }
         await cancel(task, 'navigation requested');
         return { transferred: !task.privateTab, text: task.privateTab ? 'Navigation requested. Task ended in private browsing.'
-          : 'Continued in the destination tab. If the panel is hidden, open OpenTabs from the toolbar.' };
+          : 'Navigation requested. Waiting for the destination page.' };
       });
     }
-    const result = await tools.execute(action, pending.prompt, answer);
+    if (action.tool === 'screenshot') {
+      if (answer !== 'Share once' || !pending.prompt?.preview || pending.prompt.destination !== settings.baseUrl ||
+          !context.canCapture || task.privateTab) throw new TaskError('Screenshot approval expired.');
+      context.screenshot = pending.prompt.preview;
+    }
+    const result = action.tool === 'screenshot' ? { reviewed: true } : await tools.execute(action, pending.prompt, answer);
     signal.throwIfAborted();
     if (['click', 'type', 'select', 'attach', 'scroll', 'wait', 'read'].includes(action.tool)) {
       // Keep one live snapshot, not a sequence of expired element handles.
@@ -107,7 +124,7 @@ async function advance(task: Task, pending?: Pending, answer?: string): Promise<
         ? { origin: new URL(scope.url).origin, currentPage: result }
         : await tools.observe();
     }
-    context.steps.push({ action, id, result: action.tool === 'read' ? { refreshed: true } : result });
+    context.steps.push({ action, id, travel: pending.plannedTravel, result: action.tool === 'read' ? { refreshed: true } : result });
     if (action.tool === 'todos') task.todos = action.items;
     if (action.tool === 'ask' && answer) {
       start.messages = [...start.messages.slice(-13), { role: 'assistant', content: action.question }, { role: 'user', content: answer }];
@@ -120,10 +137,14 @@ async function advance(task: Task, pending?: Pending, answer?: string): Promise<
   signal.throwIfAborted();
   await checkpoint(task, 'deciding');
   // A user can delete a source or revoke sharing while a tool waits for confirmation.
+  const hasRouteControls = start.browserMode && travelPage(context, task.goal, scope.url);
+  const travel = hasRouteControls && !task.privateTab && completedSteps(context) < 12 && !suspiciousPage(context.observation);
+  const planned = travel && !context.screenshot ? travelStep(context, task.goal) : undefined;
+  const local = task.privateTab || context.screenshot ? undefined : planned ?? localSearch(context, task.goal);
   const [current, memories, recentTabs] = await Promise.all([
     getProviderSettings(),
-    task.privateTab ? [] : relevantMemories(task.goal),
-    start.browserMode && !task.privateTab ? tools.recentTabs() : undefined,
+    task.privateTab || local ? [] : relevantMemories(task.goal),
+    start.browserMode && !task.privateTab && !local ? tools.recentTabs() : undefined,
   ]);
   context.recentTabs = recentTabs;
   context.memories = memories;
@@ -131,7 +152,41 @@ async function advance(task: Task, pending?: Pending, answer?: string): Promise<
       current.apiKey !== settings.apiKey || (start.browserMode && !await canShareContext())) {
     throw new Error('Settings changed');
   }
-  const decision = await nextDecision(context, agentProvider(settings), signal);
+  if (local && 'action' in local) trace(travel ? 'travel.local' : 'search.local', { tab: scope.tabId, tool: local.action.tool });
+  const decide = agentProvider(settings);
+  context.canCapture = start.browserMode && !task.privateTab &&
+    !!modelSupport(settings.baseUrl, settings.chatMetadata ?? { id: settings.model }, 'imageInput')?.supported &&
+    !context.steps.some(step => step.action.tool === 'screenshot');
+  let decision: Decision;
+  try {
+    decision = local ?? await nextDecision(context, decide, signal);
+  } catch (error) {
+    if (!(error instanceof DecisionError)) throw error;
+    trace('provider.reject', { reason: error.reason, tab: scope.tabId });
+    if (!start.browserMode || context.correction || error.reason === 'truncated') throw new TaskError(error.message);
+    context.correction = 'The last response was invalid. Return one supported tool call with valid JSON arguments and a current ID, or a concise answer.';
+    try { decision = await nextDecision(context, decide, signal); }
+    catch (retry) {
+      if (!(retry instanceof DecisionError)) throw retry;
+      trace('provider.reject', { reason: retry.reason, attempt: 2 });
+      throw new TaskError(retry.message);
+    }
+  }
+  context.correction = undefined;
+  if ('action' in decision && decision.action.tool === 'navigate' && /\bflights?\b/i.test(task.goal)) {
+    const url = new URL(decision.action.url);
+    const current = new URL(scope.url);
+    const named = task.goal.toLowerCase().includes(url.hostname.replace(/^www\./, '').split('.')[0]!.toLowerCase());
+    if (!task.goal.includes(url.href) && (hasRouteControls || (named && (url.origin === current.origin || url.pathname !== '/' || url.search)))) {
+      if (context.steps.some(s => s.id === 'use_controls')) {
+        await cancel(task, 'blocked');
+        return { text: 'The model proposed another URL instead of using the flight controls. No navigation was performed.' };
+      }
+      context.steps.push({ ...decision, id: 'use_controls', result: { executed: false, reason:
+        'Use the current site controls, not a generated URL. Read interactive controls or wait for the form.' } });
+      return advance(task);
+    }
+  }
   if ('text' in decision) {
     await cancel(task, 'finished');
     return { ...decision, usage: context.usage };
@@ -144,7 +199,17 @@ async function advance(task: Task, pending?: Pending, answer?: string): Promise<
   if (decision.action.tool === 'attach' && task.privateTab) throw new TaskError('Documents are disabled in private tabs.');
   let prompt: Progress['prompt'];
   try {
-    prompt = await executor().prompt(decision.action);
+    if (decision.action.tool === 'screenshot') {
+      if (!context.canCapture) throw new TaskError('Screenshot unavailable for this model, task or tab.');
+      const preview = await previewScreen(scope, signal).catch(() => undefined);
+      if (!preview) {
+        trace('screen.unavailable', { tab: scope.tabId, reason: 'access-or-viewport' });
+        context.steps.push({ ...decision, result: { captured: false, reason: 'Use DOM reads instead.' } });
+        return advance(task);
+      }
+      prompt = { kind: 'approval', preview, destination: settings.baseUrl, choices: ['Share once','Decline'],
+        text: `Share this image of ${new URL(scope.url).origin} with ${settings.baseUrl}? Check for private information outside the masked fields.` };
+    } else prompt = await executor(!!planned).prompt(decision.action);
   } catch (error) {
     // Only refresh a failed description. Never retry an action after approval or dispatch.
     if (!(error instanceof StaleTarget) || (task.refreshes ?? 0) >= 2) throw error;
@@ -155,7 +220,7 @@ async function advance(task: Task, pending?: Pending, answer?: string): Promise<
   signal.throwIfAborted();
   const progress = { turn: crypto.randomUUID(), prompt, todos: task.todos, usage: context.usage,
     status: `Step ${completedSteps(context) + 1} · ${decision.action.tool}` };
-  task.pending = { ...decision, ...progress };
+  task.pending = { ...decision, ...progress, plannedTravel: !!planned };
   trace('decision', { tab: scope.tabId, tool: decision.action.tool, automatic: !prompt || !!prompt.automatic });
   await checkpoint(task, prompt && !prompt.automatic ? 'awaiting user' : 'ready');
   return prompt?.automatic ? { ...progress, prompt: undefined } : progress;
@@ -321,7 +386,16 @@ export function installAgent() {
       task.pending = undefined;
     }
     const active = task;
-    void recovered.then(() => runTurn(active, pending, request.type === 'agent-next' ? request.answer : undefined)).then(respond, error => {
+    void recovered.then(async () => {
+      if (request.type === 'agent-start' && request.reconnect) {
+        if (!await canRestart(tabId, request.taskId)) {
+          await cancel(active, 'reconnect refused');
+          return { error: 'The worker disconnected after planning. Check for changes before retrying.' };
+        }
+        trace('task.reconnected', { tab: tabId });
+      }
+      return runTurn(active, pending, request.type === 'agent-next' ? request.answer : undefined);
+    }).then(respond, error => {
       trace('task.failed', { tab: tabId, tool: pending?.action.tool,
         reason: active.abort.signal.aborted ? 'interrupted' : error instanceof StaleTarget ? 'stale' :
           error instanceof TaskError ? 'page-operation' : error instanceof SyntaxError ? 'invalid-json' : 'unexpected-response' });

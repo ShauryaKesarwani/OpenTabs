@@ -17,6 +17,7 @@ export function TaskProgress({ progress, answer, stop }: {
     {prompt && <>
       <strong>{prompt.kind === 'question' ? 'Question from model' : 'Review browser action'}</strong>
       <p className="max-h-40 overflow-auto whitespace-pre-wrap wrap-anywhere" dir="ltr">{prompt.text}</p>
+      {prompt.preview && <img className="max-h-56 w-full object-contain" alt="Screenshot to share once" src={prompt.preview} />}
       {prompt.attachment && <>
         <label>Saved copy
           <select className="block w-full rounded bg-slate-950 p-2" value={draft}
