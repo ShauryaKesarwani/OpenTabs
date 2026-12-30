@@ -12,3 +12,9 @@ export async function enableLearningByDefault() {
   const { learningEpoch } = await browser.storage.local.get('learningEpoch');
   if (learningEpoch === undefined) await browser.storage.local.set({ learningEpoch: crypto.randomUUID() });
 }
+
+export type SpeakReplies = 'voice' | 'always' | 'never';
+export async function getSpeakReplies(): Promise<SpeakReplies> {
+  const { speakReplies } = await browser.storage.local.get('speakReplies');
+  return z.enum(['voice', 'always', 'never']).safeParse(speakReplies).data ?? 'voice';
+}

@@ -1,29 +1,29 @@
-:root { color-scheme: dark; font: 14px/1.5 system-ui, sans-serif; color: #eef2f8; background: #0c0e13; }
+:root { color-scheme: dark; font: 14px/1.5 system-ui, sans-serif; color: #f4eee5; background: #131110; }
 body { width: 19rem; margin: 0; padding: 16px; font-size: 14px; }
 h1 { display: flex; align-items: center; gap: 8px; margin: 0 0 14px; font-size: 16px; }
-p { margin: 8px 0 0; color: #9aa5b8; font-size: 13px; }
+p { margin: 8px 0 0; color: #ada398; font-size: 13px; }
 p:empty { display: none; }
-section { margin: 14px 0 6px; padding-top: 6px; border-top: 1px solid #ffffff14; }
-summary { margin-top: 10px; color: #9aa5b8; font-size: 13px; cursor: pointer; }
+section { margin: 14px 0 6px; padding-top: 6px; border-top: 1px solid #ffeed914; }
+summary { margin-top: 10px; color: #ada398; font-size: 13px; cursor: pointer; }
 button {
   width: 100%;
   margin-top: 8px;
   padding: 8px 12px;
   border: 0;
   border-radius: 13px;
-  background: #1c212b;
+  background: #282421;
   color: inherit;
   font: inherit;
   font-weight: 550;
   overflow-wrap: anywhere;
   cursor: pointer;
 }
-button:hover:not(:disabled) { background: #272d39; }
+button:hover:not(:disabled) { background: #36312c; }
 button:disabled { opacity: .45; cursor: default; }
-button:focus-visible, summary:focus-visible { outline: 2px solid #a9c9ff; outline-offset: 2px; }
-.primary { background: #a9c9ff; color: #10203c; }
-.primary:hover:not(:disabled) { background: #c4daff; }
+button:focus-visible, summary:focus-visible { outline: 2px solid #e6d3b3; outline-offset: 2px; }
+.primary { background: #e6d3b3; color: #251d13; }
+.primary:hover:not(:disabled) { background: #f2e4cb; }
 .row { display: flex; gap: 6px; }
 .row button { padding-inline: 6px; font-size: 13px; }
-.text { width: auto; padding: 2px 0; background: none; color: #9aa5b8; font-size: 12.5px; font-weight: 400; }
+.text { width: auto; padding: 2px 0; background: none; color: #ada398; font-size: 12.5px; font-weight: 400; }
 .text:hover:not(:disabled) { background: none; color: inherit; text-decoration: underline; }

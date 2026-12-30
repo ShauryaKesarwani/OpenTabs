@@ -9,6 +9,7 @@ import { installSiteAccess, webAccess } from '../src/settings/site-access';
 import { installChats } from '../src/agent/chats';
 import { installReminders } from '../src/agent/reminders';
 import { installImport } from '../src/memory/import';
+import { installModelSwitch } from '../src/settings/model-switch';
 import { enableLearningByDefault } from '../src/settings/preferences';
 import { openDocuments } from '../src/protocol/attachment';
 import { isAssistantRequest } from '../src/protocol/assistant';
@@ -31,6 +32,7 @@ export default defineBackground(() => {
   installPanelSession();
   installSiteAccess();
   installImport();
+  installModelSwitch();
   void enableLearningByDefault();
   browser.runtime.onInstalled.addListener(() => {
     browser.contextMenus.create({ id: settingsMenuId, title: 'OpenTabs Settings', contexts: ['action'] });

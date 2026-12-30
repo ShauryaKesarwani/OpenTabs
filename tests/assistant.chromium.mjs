@@ -11,13 +11,26 @@ import { join } from 'node:path';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const fixture = await readFile('tests/fixtures/benchmark.html', 'utf8');
 const requests = [];
+const spoken = [];
+const scripted = [];
+const goal = 'Search the weather, then search again and find a plane ticket for the second of January from Mumbai to Kolkata in the morning';
+let transcript = 'What is the route number?';
+// 0.4 seconds of silence.
+const wav = Buffer.alloc(44 + 6400);
+wav.write('RIFF', 0); wav.writeUInt32LE(36 + 6400, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22);
+wav.writeUInt32LE(8000, 24); wav.writeUInt32LE(16000, 28); wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(6400, 40);
 const server = createServer(async (req, res) => {
   let body = '';
   for await (const chunk of req) body += chunk;
   const json = data => res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(data));
-  if (req.url === '/v1/audio/transcriptions') return json({ text: 'What is the route number?' });
+  if (req.url === '/v1/audio/transcriptions') return json({ text: transcript });
+  if (req.url === '/v1/models') return json({ data: [{ id: 'test' }, { id: 'second-model' }, { id: 'text-embedding-x' }] });
+  if (req.url === '/v1/audio/speech') { spoken.push(JSON.parse(body)); return res.writeHead(200, { 'Content-Type': 'audio/wav' }).end(wav); }
   if (req.url === '/v1/chat/completions') {
+    if (JSON.parse(body).messages[0].content.startsWith('Name this conversation')) return json({ choices: [{ message: { content: '"Route Number Lookup"' } }] });
     requests.push(JSON.parse(body));
+    const step = scripted.shift();
+    if (step) return json({ choices: [{ message: await step() }] });
     return json({ choices: [{ message: { role: 'assistant', content: 'It is 742.' } }] });
   }
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(fixture);
@@ -63,7 +76,7 @@ try {
   const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
   await worker.evaluate(async baseUrl => {
     await chrome.storage.local.set({ openAiCompatibleProvider: { baseUrl, apiKey: '', model: 'test',
-      stt: { model: 'stt', separateEndpoint: null }, tts: { model: '', separateEndpoint: null } } });
+      stt: { model: 'stt', separateEndpoint: null }, tts: { model: 'voice-model', voice: 'nova', separateEndpoint: null } } });
     while (!(await chrome.scripting.getRegisteredContentScripts()).length) await new Promise(r => setTimeout(r, 20));
   }, `${origin}/v1`);
   assert.ok((await worker.evaluate(() => chrome.storage.local.get('learningEpoch'))).learningEpoch, 'Learning starts on');
@@ -96,7 +109,7 @@ try {
     let last;
     const at = await until(async () => {
       const next = await panel(function (label) {
-        const button = [...this.querySelectorAll('button')].find(b => b.ariaLabel === label && b.getClientRects().length);
+        const button = [...this.querySelectorAll('button')].find(b => (b.ariaLabel ?? b.textContent) === label && b.getClientRects().length);
         const r = button?.getBoundingClientRect();
         return r && [r.x + r.width / 2, r.y + r.height / 2];
       }, label);
@@ -115,6 +128,43 @@ try {
   await until(() => panel(function () { return this.querySelector('.reply')?.textContent === 'It is 742.'; }), 'spoken answer');
   assert.match(JSON.stringify(requests.at(-1).messages), /What is the route number\?/);
 
+  // The reply is spoken, then it listens again without a click. Stop ends the conversation.
+  await until(() => spoken.length === 1, 'spoken reply');
+  assert.deepEqual(spoken[0], { model: 'voice-model', input: 'It is 742.', voice: 'nova', response_format: 'mp3' });
+  await until(async () => await state() === 'voice listening', 'listens again');
+  await press('Stop');
+  await page.waitForTimeout(700);
+  assert.match(await state(), /^voice (?:idle|happy)$/);
+  await press('Talk');
+  await until(async () => await state() === 'voice listening', 'talks again');
+
+  // A question from the task is spoken and answered by voice. Hovering shows the whole request.
+  transcript = goal;
+  let release;
+  scripted.push(() => new Promise(resolve => { release = () => resolve({ role: 'assistant', content: null,
+    tool_calls: [{ id: 'q', type: 'function', function: { name: 'ask', arguments: '{"question":"Which cabin?","choices":["Economy","Business"]}' } }] }); }));
+  await press('Send now');
+  const goalBox = () => panel(function () {
+    const line = this.querySelector('.expands .quiet');
+    const r = line?.getBoundingClientRect();
+    return r && { x: r.x + 20, y: r.y + r.height / 2, height: r.height, cut: line.scrollHeight - line.clientHeight };
+  });
+  await until(async () => release && await goalBox(), 'working card');
+  await page.mouse.move(5, 5);
+  await page.waitForTimeout(700);
+  const cut = await goalBox();
+  assert.ok(cut.cut > 10, 'A long request is shortened at rest');
+  await page.mouse.move(cut.x, cut.y);
+  await until(async () => { const now = await goalBox(); return now.height > cut.height * 2 && now.cut <= 1; }, 'expands on hover');
+  transcript = 'Economy';
+  release();
+  await until(async () => await state() === 'working listening', 'listens for the answer');
+  assert.equal(spoken.at(-1).input, 'Which cabin?');
+  await press('Send now');
+  await until(async () => await state() === 'voice listening', 'conversation goes on after the task');
+  assert.match(JSON.stringify(requests.at(-1).messages), /Economy/);
+  requests.length = 1;
+
   // Typing turns the bubble into the chat and keeps every letter.
   await page.keyboard.type('hello');
   await until(async () => await panel(function () { return this.querySelector('textarea')?.value; }) === 'hello', 'typing opens chat');
@@ -124,6 +174,46 @@ try {
   await page.keyboard.press('Backspace');
   await press('Close');
   await until(async () => (await state()).startsWith('closed'), 'close');
+
+  // Right-click menu: change the model, then find the chat under its short title.
+  const blob = () => panel(function () { const r = this.querySelector('.character').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
+  const pick = async text => {
+    const at = await until(() => panel(function (text) {
+      const item = [...this.querySelectorAll('.menu button')].find(b => b.textContent.startsWith(text) && !b.disabled);
+      item?.scrollIntoView({ block: 'nearest' });
+      const r = item?.getBoundingClientRect();
+      return r && [r.x + 30, r.y + r.height / 2];
+    }, text), `menu ${text}`);
+    await page.waitForTimeout(450);
+    await page.mouse.click(...await panel(function (text) {
+      const r = [...this.querySelectorAll('.menu button')].find(b => b.textContent.startsWith(text)).getBoundingClientRect();
+      return [r.x + 30, r.y + r.height / 2];
+    }, text) ?? at);
+  };
+  await page.waitForTimeout(500);
+  await page.mouse.click(...await blob(), { button: 'right' });
+  await pick('Model');
+  await until(() => panel(function () { return this.querySelector('.model-list')?.textContent === 'second-modeltest'; }), 'chat models only');
+  await pick('second-model');
+  await until(async () => (await worker.evaluate(() => chrome.storage.local.get('openAiCompatibleProvider'))).openAiCompatibleProvider.model === 'second-model', 'model changed');
+  await page.waitForTimeout(400);
+  await page.mouse.click(...await blob(), { button: 'right' });
+  await pick('History');
+  await until(() => panel(function () { return this.querySelector('.history-row button')?.textContent === 'Route Number Lookup'; }), 'short title');
+  await press('Close');
+  await page.waitForTimeout(500);
+
+  // Thrown, it glides on past the pointer and stays there without opening.
+  const from = await blob();
+  await page.mouse.move(...from);
+  await page.mouse.down();
+  for (let i = 1; i <= 6; i++) { await page.mouse.move(from[0] - i * 30, from[1] - i * 20); await page.waitForTimeout(12); }
+  await page.mouse.up();
+  await page.waitForTimeout(1500);
+  const to = await blob();
+  assert.ok(to[0] < from[0] - 200 && to[1] < from[1] - 130, `Glided from ${from} to ${to}`);
+  assert.match(await state(), /^closed/);
+  assert.ok((await worker.evaluate(() => chrome.storage.local.get('blobPlace'))).blobPlace, 'Place is kept');
 
   // A new shortcut works in the open tab, and the old one stops.
   const id = new URL(worker.url()).host;
@@ -161,7 +251,7 @@ try {
   await press('Send now');
   await until(() => requests.length === 2, 'second question');
   assert.match(JSON.stringify(requests.at(-1).messages), /preferences\\n.*Prefers aisle seats/);
-  console.log(`Chromium ${context.browser().version()}: voice, typing to chat, custom shortcut and preference import passed`);
+  console.log(`Chromium ${context.browser().version()}: continuous voice, spoken replies, typing to chat, menu, model change, titles, throwing, custom shortcut and preference import passed`);
 } finally {
   await context?.close();
   server.close();

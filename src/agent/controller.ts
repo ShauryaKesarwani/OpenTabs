@@ -7,7 +7,7 @@ import { fittingDetail } from './compact';
 import { getPageDetail } from '../settings/preferences';
 import { previewScreen } from '../browser/screenshot';
 import { getProviderSettings } from '../settings/provider';
-import { canShareContext, ensureAccess } from '../settings/browser-context';
+import { canShareContext, ensureAccess, hasAccess } from '../settings/browser-context';
 import { browserExecutor, StaleTarget, TaskError, type Scope } from '../browser/agent-executor';
 import { remember, relevantMemories } from '../memory';
 import { completedSteps, controls, localSearch, maxRepeats, nextDecision, repeats, type Context, type Decision, type Planned } from './loop';
@@ -17,12 +17,14 @@ import { installHandoffs, ordered, peek, replace } from './handoffs';
 import { follow } from '../browser/panel-session';
 import { ping } from '../browser/page-channel';
 import { openPanel } from '../browser/open-panel';
-import { recordChat } from './chats';
+import { nameChat, recordChat } from './chats';
 import { trace } from './diagnostics';
 import { suspiciousPage } from './routine';
-import { travelStep, travelPage } from './travel';
+import { getInstructions, getSkills } from '../skills';
+import { relevantSkills } from '../skills/format';
+import type { ReadLevel } from '../protocol/page-tools';
 
-type Pending = Planned & Progress & { travel?: boolean; captcha?: boolean };
+type Pending = Planned & Progress & { captcha?: boolean };
 type Task = {
   start: AgentStart;
   goal: string;
@@ -36,6 +38,12 @@ type Task = {
   privateTab: boolean;
   stopped?: boolean;
   failures: number;
+  // The model's choice for the pages that follow, from read with keep.
+  level?: ReadLevel;
+  // The site whose screen the user shared for the whole task.
+  screen?: string;
+  // The model refused an image, so stop offering the screenshot.
+  blind?: boolean;
   // True while a step runs and settles. Page changes are then the step's own outcome.
   busy?: boolean;
   acted: number;
@@ -76,11 +84,16 @@ function deliver(task: Task, reply: AgentReply) {
   setTimeout(() => { if (finished.get(task.scope.tabId) === task) finished.delete(task.scope.tabId); }, 60_000);
 }
 
+// Words from pages read in the background count as much as those on the open page.
+function doubtful(context: Context) {
+  return suspiciousPage(context.observation) || context.steps.slice(-6).some(step => step.action.tool === 'read_pages' && suspiciousPage(step.result));
+}
+
 function executorFor(task: Task) {
   const { start, scope, abort, context, privateTab } = task;
   const said = start.messages.filter(m => m.role === 'user').map(m => m.content).join('\n');
-  return browserExecutor(scope, abort.signal, { goal: privateTab ? '' : task.goal, said, memories: context.memories, preferences: context.preferences ?? [],
-    suspicious: suspiciousPage(context.observation), links: controls(context).flatMap(e => e.url ?? []) }, start.taskId);
+  return browserExecutor(scope, abort.signal, { goal: privateTab ? '' : task.goal, said, memories: context.memories, preferences: [...context.preferences ?? [], ...context.instructions?.split('\n').filter(line => line.trim()) ?? []],
+    suspicious: doubtful(context), screen: !!task.screen && task.screen === new URL(scope.url).origin, links: controls(context).flatMap(e => e.url ?? []) }, start.taskId);
 }
 
 function move(task: Task, tabId: number) {
@@ -101,7 +114,7 @@ function move(task: Task, tabId: number) {
 async function settle(task: Task): Promise<boolean> {
   const { scope, abort: { signal } } = task;
   const from = { path: new URL(scope.url).pathname };
-  const started = Date.now();
+  let started = Date.now();
   let quiet = false;
   while (Date.now() - started < 25_000) {
     signal.throwIfAborted();
@@ -138,7 +151,12 @@ async function settle(task: Task): Promise<boolean> {
     } else if ((tab.status === 'complete' || waited > 3000) && tab.url !== 'about:blank') {
       if (!task.privateTab) await follow(scope.tabId, task.start.chatId);
       const { opened } = await openPanel(scope.tabId, undefined, undefined, true);
-      if (!opened && (tab.status === 'complete' || waited > 12_000)) throw new Unreachable();
+      if (!opened && (tab.status === 'complete' || waited > 12_000)) {
+        const target = /^https?:/.test(tab.url ?? '') ? tab.url : undefined;
+        if (await hasAccess('sites', target) || !await ensureAccess('sites', signal, target)) throw new Unreachable();
+        started = Date.now();
+        continue;
+      }
       if (opened) continue;
     }
     await new Promise(resolve => setTimeout(resolve, 100));
@@ -147,7 +165,7 @@ async function settle(task: Task): Promise<boolean> {
 }
 
 class Unreachable extends TaskError {
-  constructor() { super('OpenTabs has no access to this page. Use “Enable across sites & open” in the toolbar popup, then send your request again.'); }
+  constructor() { super('OpenTabs has no access to this page. Allow it when asked, or use “Enable across sites & open” in the toolbar popup.'); }
 }
 
 // Leave a resumable request on the destination when the user asked to pause there.
@@ -193,10 +211,11 @@ async function act(task: Task, pending: Pending, answer?: string): Promise<Agent
   try {
     if (action.tool === 'screenshot') {
       const settings = await getProviderSettings();
-      if (answer !== 'Share once' || !prompt?.preview || prompt.destination !== settings?.baseUrl ||
+      if ((!prompt?.automatic && answer !== 'Share once' && answer !== 'Share for this task') || !prompt?.preview || prompt.destination !== settings?.baseUrl ||
           !context.canCapture || task.privateTab) throw new TaskError('Screenshot approval expired.');
       context.screenshot = prompt.preview;
-      result = { reviewed: true };
+      if (answer === 'Share for this task') task.screen = new URL(scope.url).origin;
+      result = { image: 'attached' };
     } else {
       const tools = executorFor(task);
       result = await tools.execute(action, prompt, answer);
@@ -210,7 +229,7 @@ async function act(task: Task, pending: Pending, answer?: string): Promise<Agent
         if (target.tabId !== scope.tabId) move(task, target.tabId);
         else await leave(task, target.url);
       }
-      if (['click','press','type','select','navigate','switch_tab','wait'].includes(action.tool)) {
+      if (['click','click_at','press','type','select','navigate','switch_tab','wait'].includes(action.tool)) {
         const moved = await settle(task);
         if (task.privateTab && scope.documentKey !== start.documentKey) {
           await cancel(task, 'private navigation');
@@ -219,8 +238,13 @@ async function act(task: Task, pending: Pending, answer?: string): Promise<Agent
         result = target?.tabId ? { arrived: true } : { ...target, ...(moved && { newPage: true }) };
       }
       if (action.tool === 'read') context.observation = { origin: new URL(scope.url).origin, currentPage: result };
-      else if (!['ask','todos','tabs'].includes(action.tool)) context.observation = undefined;
-      if (action.tool === 'read') result = { refreshed: true };
+      else if (!['ask','todos','tabs','read_pages'].includes(action.tool)) context.observation = undefined;
+      if (action.tool === 'read') {
+        if (action.keep !== undefined) task.level = action.keep ? action.level : undefined;
+        result = { refreshed: true };
+      }
+      // The picture shows the page as it was.
+      if (!['ask','todos','tabs','read','read_pages'].includes(action.tool)) context.screenshot = undefined;
       if (target?.failed) task.queue = [];
     }
     task.failures = result && typeof result === 'object' && 'failed' in result ? task.failures + 1 : 0;
@@ -239,7 +263,7 @@ async function act(task: Task, pending: Pending, answer?: string): Promise<Agent
     task.busy = false;
   }
   if (task.failures >= maxFailures) throw new TaskError('Several steps in a row did not work on this page. Check it before continuing.');
-  context.steps.push({ action, id, label, travel: pending.travel, result });
+  context.steps.push({ action, id, label, result });
   if (action.tool === 'todos') task.todos = action.items;
   if (action.tool === 'ask' && answer) {
     start.messages = [...start.messages.slice(-13), { role: 'assistant', content: action.question }, { role: 'user', content: answer }];
@@ -267,7 +291,7 @@ async function pageDetail({ context }: Task) {
 
 async function observe(task: Task) {
   for (let attempt = 1; ; attempt++) {
-    try { return await executorFor(task).observe(await pageDetail(task)); }
+    try { return await executorFor(task).observe(await pageDetail(task), task.level); }
     catch (error) {
       if (!(error instanceof TaskError) || attempt >= 3) throw error;
       await settle(task);
@@ -289,22 +313,33 @@ async function decide(task: Task, settings: NonNullable<Awaited<ReturnType<typeo
   const { context, abort: { signal }, scope } = task;
   const provider = agentProvider(settings);
   try {
-    return await nextDecision(context, provider, signal);
-  } catch (error) {
-    if (!(error instanceof DecisionError)) throw error;
-    trace('provider.reject', { reason: error.reason, tab: scope.tabId });
-    if (!context.browserMode || error.reason === 'truncated') throw new TaskError(error.message);
-    context.correction = 'The last response was invalid. Return a supported tool call with valid JSON arguments and a current ID, or a concise answer.';
-    try { return await nextDecision(context, provider, signal); }
-    catch (retry) {
-      if (!(retry instanceof DecisionError)) throw retry;
-      trace('provider.reject', { reason: retry.reason, attempt: 2 });
-      throw new TaskError(retry.message);
+    for (let attempt = 1; ; attempt++) {
+      try { return await nextDecision(context, provider, signal); }
+      catch (error) {
+        if (!(error instanceof DecisionError)) throw error;
+        trace('provider.reject', { reason: error.reason, tab: scope.tabId, attempt });
+        if (attempt === 4 || (!context.browserMode && attempt === 2)) throw new TaskError(error.message);
+        if (error.reason === 'image-refused') {
+          task.blind = true;
+          context.canCapture = false;
+          context.screenshot = undefined;
+          context.correction = 'This model cannot read images. Continue without screenshot. If the task needs sight, say that a model with image input is required.';
+        } else context.correction = error.reason === 'truncated' ? 'Your last reply was too long and was cut off. Nothing was done. Reply again, shorter.'
+          : `Your last reply could not be used: ${error.detail}. Nothing was done. Correct it, or answer in plain text if you are finished.`;
+      }
     }
   } finally {
     context.correction = undefined;
   }
 }
+
+// The user opens a site once. Later pictures and moves on it need no further questions.
+async function look(task: Task) {
+  const { scope, abort: { signal } } = task;
+  if (!await ensureAccess('screen', signal)) return;
+  return previewScreen(scope, signal).catch(() => { signal.throwIfAborted(); return undefined; });
+}
+const visual = ({ action }: { action: { tool: string; id?: string } }) => action.tool === 'click_at' || (action.tool === 'press' && !action.id);
 
 async function plan(task: Task): Promise<AgentReply | Pending> {
   const { context, start, scope, abort: { signal } } = task;
@@ -331,27 +366,33 @@ async function plan(task: Task): Promise<AgentReply | Pending> {
         turn: crypto.randomUUID(), status: 'Waiting for you', prompt: { kind: 'question', text: question, choices: ['Continue'] } };
     }
     await checkpoint(task, 'deciding');
-    const suspicious = suspiciousPage(context.observation);
+    const suspicious = doubtful(context);
     // Local planning only starts a task. After any failure the model takes over with the evidence.
     const local = start.browserMode && !task.privateTab && !suspicious && !context.screenshot && !task.failures &&
       !task.queue.length;
-    const travel = local && travelPage(context, task.goal, scope.url) ? travelStep(context, task.goal) : undefined;
-    let decision: Decision | undefined = queued(task) ?? travel ?? (local ? localSearch(context, task.goal) : undefined);
+    let decision: Decision | undefined = queued(task) ?? (local ? localSearch(context, task.goal) : undefined);
     if (decision) trace('step.local', { tab: scope.tabId, tool: 'action' in decision ? decision.action.tool : undefined });
     else {
       const first = !context.steps.length;
-      const [known, tabs] = await Promise.all([
+      const [known, tabs, instructions, skills] = await Promise.all([
         task.privateTab ? { preferences: [], memories: [] } : relevantMemories(task.goal),
         start.browserMode && !task.privateTab && first ? executorFor(task).recentTabs() : undefined,
+        getInstructions(), getSkills(),
       ]);
+      context.instructions = instructions;
+      context.skills = relevantSkills(skills, task.goal, start.browserMode ? scope.url : undefined);
       ({ preferences: context.preferences, memories: context.memories } = known);
       context.recentTabs = tabs;
       const current = await getProviderSettings();
       if (!current || current.baseUrl !== settings.baseUrl || current.model !== settings.model ||
           current.apiKey !== settings.apiKey || (start.browserMode && !await canShareContext())) throw new Error('Settings changed');
       context.canCapture = start.browserMode && !task.privateTab &&
-        !!modelSupport(settings.baseUrl, settings.chatMetadata ?? { id: settings.model }, 'imageInput')?.supported &&
-        !context.steps.some(step => step.action.tool === 'screenshot');
+        modelSupport(settings.baseUrl, settings.chatMetadata ?? { id: settings.model }, 'imageInput')?.supported !== false && !task.blind;
+      // After a move in a game the model needs the new picture, not another request for one.
+      const last = context.steps.at(-1);
+      if (context.canCapture && !suspicious && !context.screenshot && last && visual(last) && task.screen === new URL(scope.url).origin) {
+        context.screenshot = await look(task);
+      }
       decision = await decide(task, settings);
       await task.relocating;
       // This answer described a page that is gone.
@@ -365,7 +406,7 @@ async function plan(task: Task): Promise<AgentReply | Pending> {
     const { action, id } = decision;
     const label = decision.label ?? ('id' in action ? controls(context).find(e => e.id === action.id)?.label : undefined);
     const planned = { action, id, label };
-    const again = action.tool === 'scroll' ? 0 : repeats(context, planned);
+    const again = action.tool === 'scroll' || action.tool === 'screenshot' || (action.tool === 'press' && !action.id) ? 0 : repeats(context, planned);
     if (again >= maxRepeats * 2) throw new TaskError('The same action keeps having no effect here. Check the page before continuing.');
     const skip = (reason: string) => {
       task.queue = [];
@@ -376,20 +417,32 @@ async function plan(task: Task): Promise<AgentReply | Pending> {
       continue;
     }
     if ((action.tool === 'tabs' || action.tool === 'switch_tab') && !await ensureAccess('tabs', signal)) {
-      await cancel(task, 'no permission');
-      return { error: 'Tab lookup cancelled. Tab access was not granted.' };
+      skip('The user did not allow tab access. Continue without other tabs.');
+      if (++task.failures >= maxFailures) throw new TaskError('Tab access was not granted.');
+      continue;
+    }
+    if (action.tool === 'read_pages' && task.privateTab) { skip('Not available in private tabs.'); continue; }
+    // Declining leaves the reviewed one-page route through the toolbar.
+    if (action.tool === 'navigate') await ensureAccess('sites', signal, action.url);
+    if (action.tool === 'read_pages') {
+      const outside = action.links.find(link => URL.canParse(link) && /^https?:/i.test(link));
+      if (!await hasAccess('sites')) await ensureAccess('sites', signal, outside);
     }
     if (action.tool === 'attach' && task.privateTab) throw new TaskError('Documents are disabled in private tabs.');
     let prompt: Progress['prompt'];
     if (action.tool === 'screenshot') {
-      const preview = context.canCapture ? await previewScreen(scope, signal).catch(() => undefined) : undefined;
+      if (context.screenshot) { skip('The current picture is already attached.'); continue; }
+      const preview = context.canCapture && !task.privateTab ? await look(task) : undefined;
       if (!preview) {
         trace('screen.unavailable', { tab: scope.tabId, reason: 'access-or-viewport' });
         skip('Screenshot unavailable. Use the listed controls and text.');
         continue;
       }
-      prompt = { kind: 'approval', preview, destination: settings.baseUrl, choices: ['Share once','Decline'],
-        text: `Share this image of ${new URL(scope.url).origin} with ${settings.baseUrl}? Check for private information outside the masked fields.` };
+      const { origin } = new URL(scope.url);
+      prompt = { kind: 'approval', preview, destination: settings.baseUrl, choices: ['Share for this task','Share once','Decline'],
+        automatic: task.screen === origin && !suspicious,
+        text: `Let ${new URL(settings.baseUrl).hostname} see this picture of ${origin}? Check for private information outside the masked fields. ` +
+          '“For this task” also shares later pictures of this site and lets OpenTabs click inside its games and canvas.' };
     } else {
       try { prompt = await executorFor(task).prompt(action); }
       catch (error) {
@@ -404,7 +457,7 @@ async function plan(task: Task): Promise<AgentReply | Pending> {
     trace('decision', { tab: scope.tabId, tool: action.tool, automatic: !prompt || !!prompt.automatic });
     const waiting = prompt && !prompt.automatic;
     await checkpoint(task, waiting ? 'awaiting user' : 'ready');
-    return { ...planned, travel: !!travel, turn: crypto.randomUUID(), prompt, todos: task.todos, usage: context.usage,
+    return { ...planned, turn: crypto.randomUUID(), prompt, todos: task.todos, usage: context.usage,
       status: `Step ${completedSteps(context) + 1} · ${action.tool}${label ? ` “${label.slice(0, 40)}”` : ''}` };
   }
 }
@@ -449,9 +502,10 @@ async function run(task: Task, pending?: Pending, answer?: string) {
   if (!task.privateTab && 'text' in reply && !reply.transferred) {
     const saved = await recordChat(task.start, task.scope.tabId, reply.text).catch(() => undefined);
     if (!saved) reply.notice = 'Could not save the reply in History.';
-    else if (saved.learned) reply.notice = 'New local preferences to review in Settings → Memories.';
+    else if ('learned' in saved && saved.learned) reply.notice = 'New local preferences to review in Settings → Memories.';
   }
   deliver(task, reply);
+  if (!task.privateTab && 'text' in reply && !reply.transferred) void nameChat(task.start, reply.text, task.scope.tabId).catch(() => {});
 }
 
 export function installAgent() {
@@ -551,8 +605,8 @@ export function installAgent() {
       const live = tasks.get(tabId) ?? finished.get(tabId);
       if (request.type === 'agent-offer' && live && !tab.incognito &&
           live.start.baseUrl === request.baseUrl && live.start.model === request.model) {
-        const { start: { taskId, chatId, messages }, goal, deadline } = live;
-        respond({ offer: { taskId, chatId, messages, goal, expires: deadline, running: true } });
+        const { start: { taskId, chatId, messages, voice }, goal, deadline } = live;
+        respond({ offer: { taskId, chatId, messages, goal, expires: deadline, running: true, ...(voice && { voice }) } });
         return;
       }
       let resumed: Task | undefined;
@@ -612,6 +666,11 @@ export function installAgent() {
     } else {
       if (!task || task.start.taskId !== request.taskId || task.scope.documentKey !== scope.documentKey) {
         respond({ error: 'Task interrupted. Check the page before starting again.' });
+        return;
+      }
+      if (request.type === 'agent-quiet') {
+        task.start = { ...task.start, voice: undefined };
+        respond({ text: 'Typing.' });
         return;
       }
       if (request.type === 'agent-stop') {

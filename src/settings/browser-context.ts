@@ -15,13 +15,32 @@ export function requestContextPermission() {
   return browser.permissions.request(permission as Parameters<typeof browser.permissions.request>[0]);
 }
 
-export async function ensureAccess(kind: 'page' | 'tabs', signal: AbortSignal) {
-  const allowed = () => kind === 'page' ? canShareContext() : browser.permissions.contains({ permissions: ['tabs'] });
-  if (await allowed()) return true;
+// 'sites' opens other websites, 'screen' also allows a picture of the visible tab.
+export const accessKinds = ['page', 'tabs', 'sites', 'screen'] as const;
+export type Access = typeof accessKinds[number];
+export const everywhere = { origins: ['<all_urls>'] };
+
+export function hasAccess(kind: Access, url?: string) {
+  if (kind === 'page') return canShareContext();
+  if (kind === 'tabs') return browser.permissions.contains({ permissions: ['tabs'] });
+  if (kind === 'screen') return browser.permissions.contains(everywhere);
+  return browser.permissions.contains({ origins: url ? [sitePattern(url)] : ['https://*/*', 'http://*/*'] });
+}
+export function sitePattern(url: string) {
+  const { protocol, hostname } = new URL(url);
+  return `${protocol}//${hostname}/*`;
+}
+
+// Ask at the moment a task needs something, then carry on.
+export async function ensureAccess(kind: Access, signal: AbortSignal, target?: string) {
+  if (await hasAccess(kind, target)) return true;
   signal.throwIfAborted();
   // Native prompts require a user gesture in an extension page, not an async worker.
-  const url = `${browser.runtime.getURL('/options.html')}#grant-${kind}`;
-  const tab = await browser.tabs.create({ url });
+  const url = `${browser.runtime.getURL('/options.html')}#grant-${kind}${target ? `/${encodeURIComponent(new URL(target).origin)}` : ''}`;
+  // A small window keeps the page in view. Firefox anchors its prompt to a normal tab.
+  const small = import.meta.env.FIREFOX ? undefined
+    : await browser.windows.create({ url, type: 'popup', width: 440, height: 400, focused: true }).catch(() => undefined);
+  const tabId = small?.tabs?.[0]?.id ?? (await browser.tabs.create({ url })).id;
   await new Promise<void>(resolve => {
     const finish = () => {
       clearTimeout(timer);
@@ -29,11 +48,11 @@ export async function ensureAccess(kind: 'page' | 'tabs', signal: AbortSignal) {
       signal.removeEventListener('abort', finish);
       resolve();
     };
-    const removed = (id: number) => { if (id === tab.id) finish(); };
+    const removed = (id: number) => { if (id === tabId) finish(); };
     const timer = setTimeout(finish, 60000);
     browser.tabs.onRemoved.addListener(removed);
     signal.addEventListener('abort', finish);
   });
   signal.throwIfAborted();
-  return allowed();
+  return hasAccess(kind, target);
 }

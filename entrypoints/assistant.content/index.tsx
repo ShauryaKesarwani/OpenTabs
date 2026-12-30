@@ -14,12 +14,14 @@ import { installShortcut } from '../../src/ui/shortcut';
 import { createPageTools } from '../../src/browser/page-tools';
 import { handleAttachment, prepareAttachment } from '../../src/browser/attachment';
 import { documentKey } from '../../src/ui/agent-client';
+import { sensitiveAreas } from '../../src/browser/point';
 import styles from './style.css?inline';
 
 export default defineContentScript({
   matches: ['http://127.0.0.1/opentabs-fixture.html', 'http://localhost/opentabs-fixture.html'],
   includeGlobs: ['http://127.0.0.1:4173/opentabs-fixture.html*', 'http://localhost:4173/opentabs-fixture.html*'],
   main(ctx) {
+    let ui: { mount: () => void; remove: () => void } | undefined;
     let mounting: Promise<void> | undefined;
     let root: ReturnType<typeof createRoot> | undefined;
     let feedbackLayer: HTMLElement | undefined;
@@ -40,7 +42,14 @@ export default defineContentScript({
     }, feedback.clear);
 
     function render() {
-      root?.render(<FloatingAssistant openVersion={openVersion} view={view} demo={demo} restored={restored} />);
+      root?.render(<FloatingAssistant hide={hide} openVersion={openVersion} view={view} demo={demo} restored={restored} />);
+    }
+
+    // Gone from this page until the shortcut or the toolbar button brings it back.
+    function hide() {
+      ui?.remove();
+      ui = undefined;
+      mounting = undefined;
     }
 
     function mount() {
@@ -69,7 +78,7 @@ export default defineContentScript({
             assistantContainer = undefined;
             feedbackLayer = undefined;
           },
-        }).then((ui) => ui.mount()).catch((error: unknown) => {
+        }).then(created => { ui = created; ui.mount(); }).catch((error: unknown) => {
           mounting = undefined;
           throw error;
         });
@@ -99,9 +108,7 @@ export default defineContentScript({
       }
       if (message?.type === 'agent-page' && message.documentKey === documentKey) {
         if (message.action?.tool === 'screen-masks') {
-          const nodes = [...document.querySelectorAll('input,select,textarea,iframe,video,canvas,[contenteditable],[data-private],[data-sensitive],[role=textbox]'),
-            ...assistantContainer?.querySelectorAll('.chat-panel,.voice-card,.character') ?? []];
-          const masks = nodes.map(node => node.getBoundingClientRect()).filter(r =>
+          const masks = [...sensitiveAreas(), ...[...assistantContainer?.querySelectorAll('.chat-panel,.voice-card,.menu,.character') ?? []].map(node => node.getBoundingClientRect())].filter(r =>
             r.width && r.height && r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight)
             .map(r => [r.left, r.top, r.width, r.height]);
           respond({ width: innerWidth, height: innerHeight, masks });

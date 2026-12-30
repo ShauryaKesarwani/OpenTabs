@@ -33,7 +33,7 @@ export default defineConfig({
     action: { default_icon: icons },
     permissions: ['activeTab', 'scripting', 'contextMenus', 'storage', 'alarms'],
     optional_permissions: ['tabs'],
-    optional_host_permissions: ['https://*/*', 'http://*/*'],
+    optional_host_permissions: ['https://*/*', 'http://*/*', '<all_urls>'],
     commands: {
       _execute_action: { suggested_key: { default: 'Alt+Shift+O' } },
     },

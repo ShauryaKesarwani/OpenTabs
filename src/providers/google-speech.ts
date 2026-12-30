@@ -9,10 +9,10 @@ const result = z.object({ steps: z.array(z.object({
 const parts = z.array(z.object({ type: z.string(), data: z.string().optional(), text: z.string().optional() }));
 
 export async function googleSpeech(request: Extract<AssistantRequest, { type: 'speech' | 'transcribe' }>,
-  key: string): Promise<AssistantReply> {
+  key: string, voice = 'Kore'): Promise<AssistantReply> {
   const payload = request.type === 'speech' ? {
     input: [{ type: 'user_input', content: [{ type: 'text', text: request.input }] }],
-    response_format: { type: 'audio' }, generation_config: { speech_config: [{ voice: 'Kore' }] },
+    response_format: { type: 'audio' }, generation_config: { speech_config: [{ voice }] },
   } : {
     input: [{ type: 'text', text: 'Transcribe the recording verbatim. Return only the transcript.' },
       { type: 'audio', mime_type: request.mimeType, data: request.audio }],

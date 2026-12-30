@@ -8,7 +8,8 @@ export const maxImported = 25;
 
 // One paragraph, so it survives every chat editor. The markers are described, not written out:
 // the prompt itself is on the page too and must never look like the answer.
-export function importPrompt(code: string) {
+// Without a code it is a plain prompt for any assistant, and the user pastes the answer.
+export function importPrompt(code?: string) {
   return 'I am setting up a browser assistant that searches, shops, books travel and fills in forms for me. ' +
     'From your memory and our past chats, list the preferences of mine that would help it. ' +
     'Cover only: reply language and style; units, currency and time format; home city and usual airport; flight, train, hotel and seat choices; ' +
@@ -16,8 +17,8 @@ export function importPrompt(code: string) {
     'shopping brands, clothing sizes and budget habits; field of work and the web tools I use; accessibility needs for reading pages. ' +
     'Leave out names, contact details, street addresses, birthdays, account names, passwords, ID or payment numbers, and health, political, religious or other private matters. ' +
     'Do not guess and do not ask me questions. Skip anything you do not know. ' +
-    `Reply in plain text without a code block: one preference per line, at most ${maxImported} lines, each starting with a dash, under 150 characters and written as a fact, such as: Prefers direct morning flights. ` +
-    `The first line must be the word OPENTABS, a colon and ${code}, with no spaces. The last line must be the word FINISHED, a colon and ${code}, with no spaces.`;
+    `Reply in plain text without a code block: one preference per line, at most ${maxImported} lines, each starting with a dash, under 150 characters and written as a fact, such as: Prefers direct morning flights.` + (code ?
+    ` The first line must be the word OPENTABS, a colon and ${code}, with no spaces. The last line must be the word FINISHED, a colon and ${code}, with no spaces.` : '');
 }
 
 const privateData = /@|\d(?:[ .-]?\d){6,}|password|passcode|\bpin\b|secret|token|api.?key|card number|\bssn\b|aadhaar|passport|born on|birthday|date of birth|diagnos|medication|religio|politic/i;

@@ -15,11 +15,16 @@ import { SpeechOutput } from './SpeechOutput';
 import { agentMessage, documentKey, newId } from './agent-client';
 import { TaskProgress } from './TaskProgress';
 import type { AgentRequest, Offer, Progress } from '../protocol/agent';
-import { CloseIcon, HistoryIcon, KeyboardIcon, MicIcon, PageIcon, PlusIcon, SendIcon, SettingsIcon } from './icons';
+import { CloseIcon, HistoryIcon, KeyboardIcon, MicIcon, PageIcon, PlusIcon, SendIcon, SettingsIcon, StopIcon } from './icons';
+import { BlobMenu } from './BlobMenu';
+import { useDrag } from './useDrag';
+import { speak } from './speaker';
+import { getSpeakReplies } from '../settings/preferences';
 import { moodFor, type Mood } from './mood';
 import { useRecorder } from './useRecorder';
 
-export function ChatPanel({ id, open, setOpen, demo, view, openVersion, restored, character }: {
+export function ChatPanel({ hide, id, open, setOpen, demo, view, openVersion, restored, character }: {
+  hide: () => void;
   view?: 'new' | 'history';
   openVersion: number;
   id: string;
@@ -31,6 +36,10 @@ export function ChatPanel({ id, open, setOpen, demo, view, openVersion, restored
 }) {
   const [provider, setProvider] = useState<PublicProvider | null>(null);
   const context = useRef('');
+  const [revision, setRevision] = useState(0);
+  const [menu, setMenu] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  useDrag(root, character);
   const [loadingProvider, setLoadingProvider] = useState(true);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [usage, setUsage] = useState<ContextUsage>();
@@ -73,6 +82,8 @@ export function ChatPanel({ id, open, setOpen, demo, view, openVersion, restored
     browser.runtime.onMessage.addListener(update);
     return () => browser.runtime.onMessage.removeListener(update);
   }, []);
+  const question = useRef(false);
+  question.current = pending && progress?.prompt?.kind === 'question';
   const memory = /^(?:\/remember|remember(?: that)?)\s+(.+)$/is.exec(draft.trim())?.[1];
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -94,25 +105,84 @@ export function ChatPanel({ id, open, setOpen, demo, view, openVersion, restored
   // Voice first. Without a transcription model, on http pages and for restored panels it is a chat.
   const [mode, setMode] = useState<'voice' | 'chat'>('chat');
   const recorder = useRecorder(loadingProvider ? null : provider?.stt ?? null, text => {
-    if (active.current || draft.trim() || text.length > maxMessageLength) {
+    if (active.current) {
+      // The task asked something. Approvals still need a click.
+      if (question.current) reply(text.slice(0, 1000));
+    } else if (draft.trim() || text.length > maxMessageLength) {
+      converse(false);
       setDraft(previous => [previous, text].filter(Boolean).join(' ').slice(0, maxMessageLength));
       setMode('chat');
     } else void send(text);
   });
+  // A spoken conversation: listen, answer aloud, listen again, until the user stops it or types.
+  const talking = useRef(false);
+  const [conversation, setConversation] = useState(false);
+  const speech = useRef<AbortController>(undefined);
+  const [speaking, setSpeaking] = useState(false);
+  const heard = useRef(false);
+  const shown = useRef(open);
+  shown.current = open;
+  function converse(on: boolean) {
+    talking.current = on;
+    setConversation(on);
+    if (!on && active.current) void agentMessage({ type: 'agent-quiet', taskId: active.current.taskId, documentKey });
+  }
+  async function listen(followUp = false) {
+    // A page the task opened has not been given the microphone by the user. Never ask on its behalf.
+    if (followUp && !heard.current && (await navigator.permissions.query({ name: 'microphone' }).catch(() => undefined))?.state !== 'granted') return;
+    if (followUp && (!talking.current || !shown.current)) return;
+    heard.current = true;
+    await recorder.start(followUp);
+  }
+  async function say(text: string) {
+    const replies = await getSpeakReplies().catch(() => 'never');
+    if (!provider || replies === 'never' || (replies === 'voice' && !talking.current) || !shown.current) return;
+    speech.current?.abort();
+    const { signal } = speech.current = new AbortController();
+    setSpeaking(true);
+    try { await speak(text, provider.tts, signal); }
+    catch (error) { if (!signal.aborted) setNotice(error instanceof Error ? error.message : 'Could not read the reply aloud.'); }
+    if (speech.current.signal === signal) setSpeaking(false);
+  }
+  function hush() {
+    speech.current?.abort();
+    setSpeaking(false);
+  }
+  // Speak first and listen after, so the microphone never hears the reply.
+  async function takeTurns(text: string) {
+    const task = active.current;
+    await say(text);
+    if (talking.current && active.current === task && !speech.current?.signal.aborted) await listen(true);
+  }
+  useEffect(() => () => speech.current?.abort(), []);
+
+  const skipVoice = useRef(false);
   const greeted = useRef(0);
+  const explicit = useRef(false);
   useEffect(() => {
     if (!open || loadingProvider || greeted.current === openVersion) return;
     greeted.current = openVersion;
     // Only an explicit open may start the microphone.
-    if (restored || view || active.current || !recorder.available || demo) return setMode('chat');
+    const wantsChat = !explicit.current && (restored || view);
+    if (wantsChat || skipVoice.current || active.current || !recorder.available || demo) {
+      skipVoice.current = false;
+      return setMode('chat');
+    }
     void browser.storage.local.get('startWith').catch(() => ({ startWith: undefined })).then(({ startWith }) => {
       if (startWith === 'chat' || active.current) return;
       setMode('voice');
-      void recorder.start();
+      converse(true);
+      void listen();
     });
   }, [open, loadingProvider, openVersion]);
   useEffect(() => {
-    if (!open) return recorder.stop(false);
+    if (!open) {
+      hush();
+      if (talking.current) converse(false);
+      // Opening it again by hand is a fresh start.
+      if (greeted.current) { greeted.current = -1; explicit.current = true; }
+      return recorder.stop(false);
+    }
     if (loadingProvider || pending || view === 'history') return;
     (mode === 'voice' ? character.current : editor.current)?.focus({ preventScroll: true });
   }, [open, loadingProvider, openVersion, mode, pending]);
@@ -123,7 +193,14 @@ export function ChatPanel({ id, open, setOpen, demo, view, openVersion, restored
     return () => clearTimeout(timer);
   }, [flash]);
 
+  function pause() {
+    converse(false);
+    hush();
+    recorder.stop(false);
+    recorder.clearError();
+  }
   function type(text = '') {
+    pause();
     recorder.stop(false);
     recorder.clearError();
     if (text) setDraft(previous => previous + text);
@@ -132,8 +209,11 @@ export function ChatPanel({ id, open, setOpen, demo, view, openVersion, restored
   function talk() {
     setError('');
     setNotice('');
+    setShowHistory(false);
     setMode('voice');
-    void recorder.start();
+    hush();
+    converse(true);
+    void listen();
   }
   useEffect(() => {
     if (active.current) return;
@@ -153,7 +233,7 @@ export function ChatPanel({ id, open, setOpen, demo, view, openVersion, restored
       if (!current) return;
       setBrowserMode(mode.chatOnly !== true);
       const next = 'provider' in reply ? reply.provider : null;
-      const destination = next ? JSON.stringify([next.baseUrl, next.model]) : '';
+      const destination = next?.baseUrl ?? '';
       if (context.current !== destination) {
         stop();
         const saved = next && view !== 'new' ? await historyRequest(next, 'current').catch(() => undefined) : undefined;
@@ -169,7 +249,7 @@ export function ChatPanel({ id, open, setOpen, demo, view, openVersion, restored
       setLoadingProvider(false);
     });
     return () => { current = false; };
-  }, [open]);
+  }, [open, revision]);
 
   useEffect(() => {
     setOffer(null);
@@ -209,6 +289,7 @@ export function ChatPanel({ id, open, setOpen, demo, view, openVersion, restored
     const { taskId, chatId: conversation, messages: history } = offer;
     chatId.current = conversation;
     active.current = { taskId, history };
+    if (offer.voice && recorder.available) { setMode('voice'); talking.current = true; setConversation(true); }
     setMessages(history);
     track(true);
     setDraft('');
@@ -224,6 +305,9 @@ export function ChatPanel({ id, open, setOpen, demo, view, openVersion, restored
     const task = active.current;
     if (!task) return;
     active.current = undefined;
+    converse(false);
+    hush();
+    recorder.stop(false);
     setProgress(undefined);
     setPending(false);
     setError('Stopped. Completed actions are left in place.');
@@ -237,6 +321,7 @@ export function ChatPanel({ id, open, setOpen, demo, view, openVersion, restored
     if (active.current === task && 'turn' in reply) {
       if (reply.usage) setUsage(reply.usage);
       setProgress(reply);
+      if (reply.prompt?.kind === 'question' && talking.current) void takeTurns(reply.prompt.text);
       return;
     }
     if (active.current !== task) return;
@@ -255,6 +340,9 @@ export function ChatPanel({ id, open, setOpen, demo, view, openVersion, restored
       setError('error' in reply ? reply.error : 'Chat failed.');
     }
     setPending(false);
+    if ('text' in reply && !reply.transferred) void takeTurns(reply.text);
+    else if (talking.current && !('text' in reply)) void listen(true);
+    else converse(false);
   }
 
   async function send(voice?: string) {
@@ -279,11 +367,11 @@ export function ChatPanel({ id, open, setOpen, demo, view, openVersion, restored
     active.current = { taskId, history };
     setPending(true);
     await run({ type: 'agent-start', documentKey, taskId, chatId: chatId.current, browserMode,
-      baseUrl: provider.baseUrl, model: provider.model, messages: history });
+      baseUrl: provider.baseUrl, model: provider.model, messages: history, ...(talking.current && { voice: true }) });
   }
 
   const listening = recorder.state === 'listening' || recorder.state === 'starting';
-  const mood: Mood = pending ? progress?.prompt ? 'waiting' : moodFor(progress?.tool)
+  const mood: Mood = speaking ? 'speaking' : pending ? listening ? 'listening' : progress?.prompt ? 'waiting' : moodFor(progress?.tool)
     : listening ? 'listening' : recorder.state === 'transcribing' ? 'thinking' : flash ?? (offer && open ? 'waiting' : 'idle');
   const voice = open && mode === 'voice' && !pending;
   const headingId = `${id}-title`;
@@ -291,7 +379,9 @@ export function ChatPanel({ id, open, setOpen, demo, view, openVersion, restored
 
   const progressView = pending && active.current && <TaskProgress key={progress?.prompt && progress.turn} progress={progress} stop={stop}
     goal={active.current.history.at(-1)?.content}
-    answer={(answer) => {
+    listening={listening} text={conversation ? () => type() : undefined}
+    answer={answer => { hush(); recorder.stop(false); reply(answer); }} />;
+  function reply(answer: string) {
       if (!active.current || !progress?.prompt) return;
       if (progress.prompt.kind === 'question') {
         active.current.history = [...active.current.history.slice(-(maxMessages - 3)),
@@ -299,16 +389,30 @@ export function ChatPanel({ id, open, setOpen, demo, view, openVersion, restored
       }
       setProgress({ ...progress, prompt: undefined, tool: undefined });
       void run({ type: 'agent-next', documentKey, taskId: active.current.taskId, turn: progress.turn, answer });
-    }} />;
+  }
 
   function press() {
     if (!open) return setOpen(true);
+    // Also while a task waits for a spoken answer.
+    if (recorder.state === 'listening') return recorder.stop(true);
+    if (speaking) return talk();
     if (!voice) return setOpen(false);
-    if (recorder.state === 'listening') recorder.stop(true);
-    else if (recorder.state === 'idle') void talk();
+    if (recorder.state === 'idle') talk();
   }
 
-  return <div className="assistant" data-mode={!open ? 'closed' : pending ? 'working' : mode} data-mood={mood}
+  function pick(item: 'new' | 'history' | 'settings' | 'hide') {
+    setMenu(false);
+    if (item === 'settings') return void browser.runtime.sendMessage({ type: 'assistant-settings' });
+    if (item === 'hide') { pause(); return hide(); }
+    pause();
+    skipVoice.current = !open;
+    setMode('chat');
+    if (item === 'new') reset();
+    setShowHistory(item === 'history');
+    setOpen(true);
+  }
+
+  return <div ref={root} className="assistant" data-mode={!open ? 'closed' : pending ? 'working' : mode} data-mood={mood}
     onKeyDown={event => {
       if (!open || !event.nativeEvent.isTrusted) return;
       if (event.key === 'Escape') {
@@ -320,21 +424,24 @@ export function ChatPanel({ id, open, setOpen, demo, view, openVersion, restored
         type(event.key);
       }
     }}>
-    {voice && <div className="voice-card" role="group" aria-label="Voice">
+    <div className="voice-card" role="group" aria-label="Voice" hidden={!voice}>
       <div className="voice-text">
+        {latestReply?.role === 'assistant' && !problem && <p className="reply">{latestReply.content}</p>}
         {recorder.state === 'transcribing' ? <p role="status">Got it…</p>
           : listening ? <p role="status">{recorder.state === 'starting' ? 'One moment…' : 'I’m listening'}</p>
+          : speaking ? <p role="status">Speaking. Tap to interrupt</p>
           : problem ? <p role="alert">{problem}</p>
-          : latestReply?.role === 'assistant' ? <p className="reply">{latestReply.content}</p>
           : <p role="status">Tap to talk</p>}
-        {listening && provider && <p className="quiet">Pause to send. Transcribed by {new URL(provider.stt.baseUrl).hostname}</p>}
-        {notice && !listening && <p className="quiet">{notice}</p>}
+        {listening && provider && !messages.length && <p className="quiet">Pause to send. Transcribed by {new URL(provider.stt.baseUrl).hostname}</p>}
+        {notice && <p className="quiet">{notice}</p>}
       </div>
       <div className="voice-actions">
-        <button type="button" className="icon-button" aria-label="Type instead" title="Type instead" onClick={() => type()}><KeyboardIcon /></button>
+        {conversation && (listening || speaking) ? <button type="button" className="button" onClick={pause}><StopIcon />Stop</button>
+          : <button type="button" className="button" disabled={recorder.state !== 'idle'} onClick={talk}><MicIcon />Talk</button>}
+        <button type="button" className="button" aria-label="Type instead" onClick={() => type()}><KeyboardIcon />Type</button>
         <button type="button" className="icon-button" aria-label="Close voice" title="Close" onClick={() => setOpen(false)}><CloseIcon /></button>
       </div>
-    </div>}
+    </div>
     <section id={id} aria-labelledby={headingId} hidden={!open || voice} data-working={pending}
       className={`chat-panel ${demo ? 'demo-chat-panel' : ''}`}>
       <header>
@@ -444,8 +551,11 @@ export function ChatPanel({ id, open, setOpen, demo, view, openVersion, restored
         </details>}
       </>}
     </section>
-    <button ref={character} className="character" type="button"
-      aria-label={!open ? 'Open OpenTabs panel' : !voice ? 'Close OpenTabs panel' : recorder.state === 'listening' ? 'Send now' : 'Talk to OpenTabs'}
+    {menu && <BlobMenu busy={pending} close={() => { setMenu(false); character.current?.focus({ preventScroll: true }); }}
+      pick={pick} changed={() => setRevision(value => value + 1)} />}
+    <button ref={character} className="character" type="button" aria-haspopup="menu"
+      onContextMenu={event => { event.preventDefault(); setMenu(!menu); }}
+      aria-label={!open ? 'Open OpenTabs panel' : recorder.state === 'listening' ? 'Send now' : speaking ? 'Interrupt' : !voice ? 'Close OpenTabs panel' : 'Talk to OpenTabs'}
       aria-controls={id} aria-expanded={open} onClick={press}>
       <Blob mood={mood} voice={voice} bands={recorder.bands} />
     </button>

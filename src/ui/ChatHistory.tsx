@@ -27,8 +27,8 @@ export function ChatHistory({ provider, choose }: { provider: PublicProvider; ch
     {error && <p role="alert">{error}</p>}
     {chats && !chats.length && <p className="quiet">No chats yet. They stay until you close the browser.</p>}
     {chats?.map(chat => <div key={chat.id} className="history-row">
-      <button type="button" onClick={() => choose(chat)}>{chat.messages[0]?.content}</button>
-      <button type="button" className="link" onClick={() => void load(chat.id)}>Delete</button>
+      <button type="button" title={chat.messages[0]?.content} onClick={() => choose(chat)}>{chat.title}</button>
+      <button type="button" className="link" aria-label={`Delete ${chat.title}`} onClick={() => void load(chat.id)}>Delete</button>
     </div>)}
   </div>;
 }

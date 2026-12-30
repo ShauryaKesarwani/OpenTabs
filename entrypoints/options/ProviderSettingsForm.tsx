@@ -4,37 +4,20 @@ import { ProviderModelField } from './ProviderModelField';
 import { ChatPresets } from './ChatPresets';
 import { contextWindow } from '../../src/providers/model-catalog';
 import type { CatalogModel } from '../../src/providers/model-catalog';
-import { google, speechPresets } from '../../src/providers/speech-presets';
+import { EndpointFields } from './EndpointFields';
+import { ReadAloudFields } from './ReadAloudFields';
+import { google, sttPresets } from '../../src/providers/speech-presets';
 import {
   getProviderSettings, normalizeBaseUrl, providerDefaults, providerPermission,
   saveProviderSettings, speechProvider, type ProviderEndpoint, type SpeechSettings,
 } from '../../src/settings/provider';
 
-function EndpointFields({ value, onChange }: {
-  value: ProviderEndpoint;
-  onChange: (endpoint: ProviderEndpoint) => void;
-}) {
-  return <>
-    <label className="grid gap-1">
-      API base URL
-      <input type="url" required value={value.baseUrl} maxLength={2048}
-        autoComplete="off" spellCheck={false} placeholder={providerDefaults.baseUrl}
-        onChange={(event) => onChange({ baseUrl: event.target.value, apiKey: '' })} />
-    </label>
-    <label className="grid gap-1">
-      API key
-      <input type="password" value={value.apiKey} maxLength={4096}
-        autoComplete="off" onChange={(event) => onChange({ baseUrl: value.baseUrl, apiKey: event.target.value })} />
-    </label>
-  </>;
-}
-
 function cleanEndpoint(endpoint: ProviderEndpoint): ProviderEndpoint {
   return { baseUrl: normalizeBaseUrl(endpoint.baseUrl), apiKey: endpoint.apiKey.trim() };
 }
 
-function cleanSpeech({ model, separateEndpoint }: SpeechSettings): SpeechSettings {
-  return { model: model.trim(), separateEndpoint: separateEndpoint ? cleanEndpoint(separateEndpoint) : null };
+function cleanSpeech({ model, separateEndpoint, ...voice }: SpeechSettings): SpeechSettings {
+  return { ...voice, model: model.trim(), separateEndpoint: separateEndpoint ? cleanEndpoint(separateEndpoint) : null };
 }
 
 export function ProviderSettingsForm() {
@@ -55,6 +38,8 @@ export function ProviderSettingsForm() {
       setDisabled(false);
     }).catch(() => setStatus('Could not load provider settings. Reload and try again.'));
   }, []);
+
+  const updateInput = (stt: SpeechSettings) => setValues(previous => ({ ...previous, stt }));
 
   async function save() {
     setDisabled(true);
@@ -118,36 +103,28 @@ export function ProviderSettingsForm() {
             </label>
             </details>
           </fieldset>
-          {(['stt', 'tts'] as const).map((kind) => {
-            const speech = values[kind];
-            function update(next: SpeechSettings) {
-              setValues((previous) => ({ ...previous, [kind]: next }));
-            }
-            return <fieldset id={kind} key={kind} className="grid gap-2">
-              <legend className="px-1 font-semibold">{kind === 'stt' ? 'Voice input' : 'Read aloud'}</legend>
-              <div className="flex flex-wrap gap-2">
-                {speechPresets.map(preset => <button key={preset.name} type="button"
-                  aria-pressed={speechProvider(values, kind).baseUrl.replace(/\/+$/, '') === preset.baseUrl}
-                  onClick={() => update({ model: preset[kind],
-                    separateEndpoint: values.baseUrl.replace(/\/+$/, '') === preset.baseUrl ? null
-                      : speech.separateEndpoint?.baseUrl === preset.baseUrl ? speech.separateEndpoint
-                      : { baseUrl: preset.baseUrl, apiKey: '' } })}>{preset.name}</button>)}
-              </div>
-              {speech.separateEndpoint?.baseUrl === google && <p className="text-sm">Gemini uses the Interactions API. Enter your Google AI key below.</p>}
-              <label className="flex items-center gap-2">
-                <input type="checkbox" checked={!speech.separateEndpoint}
-                  onChange={(event) => update({
-                    ...speech, separateEndpoint: event.target.checked ? null : { baseUrl: '', apiKey: '' },
-                  })} />
-                Use the chat provider’s URL and API key
-              </label>
-              {speech.separateEndpoint && <EndpointFields value={speech.separateEndpoint}
-                onChange={(separateEndpoint) => update({ ...speech, separateEndpoint })} />}
-              <ProviderModelField endpoint={speechProvider(values, kind)} model={speech.model}
-                label={kind === 'stt' ? 'Transcription model ID (optional)' : 'Speech model ID (optional)'}
-                onChange={(model) => update({ ...speech, model })} />
-            </fieldset>;
-          })}
+          <fieldset id="stt" className="grid gap-2">
+            <legend className="px-1 font-semibold">Voice input</legend>
+            <div className="flex flex-wrap gap-2">
+              {sttPresets.map(preset => <button key={preset.name} type="button"
+                aria-pressed={speechProvider(values, 'stt').baseUrl.replace(/\/+$/, '') === preset.baseUrl && !!values.stt.model}
+                onClick={() => updateInput({ model: preset.model,
+                  separateEndpoint: values.baseUrl.replace(/\/+$/, '') === preset.baseUrl ? null
+                    : values.stt.separateEndpoint?.baseUrl === preset.baseUrl ? values.stt.separateEndpoint
+                    : { baseUrl: preset.baseUrl, apiKey: '' } })}>{preset.name}</button>)}
+            </div>
+            {values.stt.separateEndpoint?.baseUrl === google && <p className="text-sm">Gemini uses the Interactions API. Enter your Google AI key below.</p>}
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={!values.stt.separateEndpoint}
+                onChange={(event) => updateInput({ ...values.stt, separateEndpoint: event.target.checked ? null : { baseUrl: '', apiKey: '' } })} />
+              Use the chat provider’s URL and API key
+            </label>
+            {values.stt.separateEndpoint && <EndpointFields value={values.stt.separateEndpoint}
+              onChange={(separateEndpoint) => updateInput({ ...values.stt, separateEndpoint })} />}
+            <ProviderModelField endpoint={speechProvider(values, 'stt')} model={values.stt.model} label="Transcription model ID (optional)"
+              onChange={(model) => updateInput({ ...values.stt, model })} />
+          </fieldset>
+          <ReadAloudFields values={values} onChange={tts => setValues(previous => ({ ...previous, tts }))} />
           <p className="text-sm">Model lists are supplied by the endpoint and may include models for other capabilities. You can type any model ID. API keys are stored in this browser profile without extra encryption.</p>
           <div className="save-row">
             <button type="submit" className="primary">Save providers</button>

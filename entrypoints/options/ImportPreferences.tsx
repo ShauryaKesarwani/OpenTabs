@@ -8,6 +8,7 @@ export function ImportPreferences({ onSaved }: { onSaved: () => void }) {
   const [items, setItems] = useState<{ text: string; keep: boolean }[]>();
   const [share, setShare] = useState(true);
   const [waiting, setWaiting] = useState(false);
+  const [manual, setManual] = useState(false);
   const [pasted, setPasted] = useState('');
   const [status, setStatus] = useState('');
 
@@ -43,6 +44,14 @@ export function ImportPreferences({ onSaved }: { onSaved: () => void }) {
       const reply = await browser.runtime.sendMessage({ type: 'import-start', source });
       if (!reply?.started) setStatus(reply?.error ?? 'Could not start the import. Try again.');
     } catch { setStatus('Could not start the import. Paste the answer below instead.'); }
+  }
+
+  async function copy() {
+    setManual(true);
+    try {
+      await navigator.clipboard.writeText(importPrompt());
+      setStatus('Prompt copied. Send it to any assistant, then paste its answer here.');
+    } catch { setStatus('Could not copy. Select the prompt below instead.'); }
   }
 
   async function finish(save: boolean) {
@@ -84,10 +93,12 @@ export function ImportPreferences({ onSaved }: { onSaved: () => void }) {
       <div className="row">
         {(Object.keys(importSources) as ImportSource[]).map(source => <button type="button" className="primary" key={source}
           onClick={() => void start(source)}>Import from {importSources[source].name}</button>)}
+        <button type="button" onClick={() => void copy()}>Copy prompt</button>
       </div>
-      <details>
+      <p>Using Gemini, Copilot, Grok or another assistant? Copy the prompt, send it there and paste the answer back.</p>
+      <details open={manual} onToggle={event => setManual(event.currentTarget.open)}>
         <summary>See the prompt or paste an answer</summary>
-        <p className="prompt">{importPrompt('CODE')}</p>
+        <p className="prompt">{importPrompt()}</p>
         <textarea rows={4} aria-label="Pasted answer" placeholder="Paste the list here" maxLength={8000} value={pasted}
           onChange={event => setPasted(event.target.value)} />
         <div className="row"><button type="button" disabled={!pasted.trim()} onClick={() => review(parsePreferences(pasted))}>Review pasted list</button></div>

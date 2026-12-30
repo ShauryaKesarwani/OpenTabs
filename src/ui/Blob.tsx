@@ -17,6 +17,7 @@ function pose(mood: Mood, t: number, level: number, look?: { x: number; y: numbe
     case 'moving': return { ...rest, x: (look?.x ?? -.8) * 20, y: (look?.y ?? -.5) * 17, w: 16, h: 28 };
     case 'typing': return { ...rest, x: (look?.x ?? -.3) * 13, y: 9 + Math.abs(Math.sin(t * 11)) * 5, h: 19 };
     case 'waiting': return { ...rest, y: -4, w: 17, h: 33, left: 1.08, right: .86, tilt: Math.sin(t * 2) * 7 };
+    case 'speaking': return { ...rest, y: -3 + Math.sin(t * 2.3) * 2, x: Math.sin(t * .8) * 4, h: 28 + Math.abs(Math.sin(t * 5.2)) * 4 };
     case 'happy': return { ...rest, y: -2, h: 24, smile: 1 };
     case 'sad': return { ...rest, y: 9, h: 20, tilt: 0, left: .85, right: .85 };
     default: return { ...rest, x: Math.sin(t * .37) * Math.sin(t * .13) * 12, y: Math.sin(t * .29) * 4 };
@@ -51,7 +52,7 @@ export function Blob({ mood, voice, bands }: { mood: Mood; voice: boolean; bands
       let sum = 0;
       for (let i = 0; i < smooth.length; i++) {
         // A quiet ripple shows it is alive before any sound arrives.
-        const target = input ? input[i]! : mood === 'listening' ? .1 + .08 * Math.sin(t * 3 + i) : mood === 'thinking' && voice ? .12 + .12 * Math.sin(t * 4 + i * .9) : 0;
+        const target = input ? input[i]! : mood === 'listening' ? .1 + .08 * Math.sin(t * 3 + i) : mood === 'speaking' ? .2 + .16 * Math.sin(t * 5.1 + i * 1.3) * Math.sin(t * 2.2 + i * .4) : mood === 'thinking' && voice ? .12 + .12 * Math.sin(t * 4 + i * .9) : 0;
         smooth[i]! += (target - smooth[i]!) * ease(target > smooth[i]! ? 22 : 9);
         sum += smooth[i]!;
       }

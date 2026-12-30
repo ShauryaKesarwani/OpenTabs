@@ -52,21 +52,27 @@ export function clickElement(element: HTMLElement) {
   const clientX = rect.left + rect.width / 2;
   const clientY = rect.top + rect.height / 2;
   const hit = hitTest(clientX, clientY);
-  const target = hit && element.contains(hit) ? hit : element;
-  const mouse = { bubbles: true, cancelable: true, composed: true, clientX, clientY, button: 0, detail: 1 };
+  clickPoint(hit && element.contains(hit) ? hit : element, clientX, clientY);
+}
+
+export function clickPoint(target: Element, clientX: number, clientY: number, right = false) {
+  const button = right ? 2 : 0;
+  const mouse = { bubbles: true, cancelable: true, composed: true, clientX, clientY, button, detail: 1 };
   const pointer = { ...mouse, pointerId: 1, pointerType: 'mouse', isPrimary: true };
-  target.dispatchEvent(new PointerEvent('pointerover', pointer));
-  target.dispatchEvent(new MouseEvent('mouseover', mouse));
-  target.dispatchEvent(new PointerEvent('pointermove', pointer));
-  target.dispatchEvent(new MouseEvent('mousemove', mouse));
-  target.dispatchEvent(new PointerEvent('pointerdown', { ...pointer, buttons: 1 }));
-  if (target.dispatchEvent(new MouseEvent('mousedown', { ...mouse, buttons: 1 }))) {
+  target.dispatchEvent(new PointerEvent('pointerover', { ...pointer, button: -1 }));
+  target.dispatchEvent(new MouseEvent('mouseover', { ...mouse, button: 0 }));
+  target.dispatchEvent(new PointerEvent('pointermove', { ...pointer, button: -1 }));
+  target.dispatchEvent(new MouseEvent('mousemove', { ...mouse, button: 0 }));
+  const buttons = right ? 2 : 1;
+  target.dispatchEvent(new PointerEvent('pointerdown', { ...pointer, buttons }));
+  if (target.dispatchEvent(new MouseEvent('mousedown', { ...mouse, buttons }))) {
     const focusable = target.closest<HTMLElement>('a[href],button,input,select,textarea,[tabindex],[contenteditable]');
     if (focusable) focusOn(focusable);
   }
+  if (right) target.dispatchEvent(new PointerEvent('contextmenu', { ...pointer, buttons }));
   target.dispatchEvent(new PointerEvent('pointerup', pointer));
   target.dispatchEvent(new MouseEvent('mouseup', mouse));
-  if (target.isConnected) target.dispatchEvent(new MouseEvent('click', mouse));
+  if (target.isConnected) target.dispatchEvent(right ? new PointerEvent('auxclick', pointer) : new MouseEvent('click', mouse));
 }
 
 const codes: Partial<Record<Key, number>> = { Enter: 13, Escape: 27, Tab: 9, Space: 32, ArrowLeft: 37, ArrowUp: 38,
@@ -75,6 +81,19 @@ const codes: Partial<Record<Key, number>> = { Enter: 13, Escape: 27, Tab: 9, Spa
 function keyEvent(type: string, key: Key) {
   return new KeyboardEvent(type, { key: key === 'Space' ? ' ' : key, code: key, keyCode: codes[key], which: codes[key],
     bubbles: true, cancelable: true, composed: true } as KeyboardEventInit);
+}
+
+// Games and page shortcuts listen on the document. No control is activated, so nothing is submitted.
+export async function pressOnPage(key: Key) {
+  const active = focused();
+  const inner = active?.matches('iframe') ? (active as HTMLIFrameElement).contentDocument?.body : undefined;
+  const target = active?.matches('canvas') ? active : inner ?? document.body;
+  const handled = !target.dispatchEvent(keyEvent('keydown', key));
+  // Games poll which keys are down once a frame.
+  await new Promise(resolve => setTimeout(resolve, 60));
+  target.dispatchEvent(keyEvent('keyup', key));
+  if (!handled && (key === 'PageDown' || key === 'PageUp')) window.scrollBy({ top: innerHeight * (key === 'PageDown' ? .8 : -.8), behavior: 'instant' });
+  return { dispatched: true };
 }
 
 // Synthetic keys do not trigger browser defaults, so reproduce the few that matter.

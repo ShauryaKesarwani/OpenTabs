@@ -1,6 +1,6 @@
-import { describeTarget, observePage, pageAction, settlePage } from '../protocol/page-tools.ts';
-import { clickElement, enterText, focused, focusOn, pressKey, until, valueOf, type Textbox } from './input.ts';
-import { travelField } from '../agent/travel.ts';
+import { describePoint, describeTarget, observePage, pageAction, settlePage } from '../protocol/page-tools.ts';
+import { clickElement, clickPoint, enterText, focused, focusOn, pressKey, pressOnPage, until, valueOf, type Textbox } from './input.ts';
+import { pointAt, type Point } from './point.ts';
 import { covered, hasPaymentForm, inspectTarget, loading, readContext, visible, type Target } from './page-context.ts';
 
 const visibleOption = () => [...document.querySelectorAll('[role=option]')].some(e => e.getClientRects().length);
@@ -39,7 +39,7 @@ function overlayField(launcher: HTMLElement, label: string) {
     textbox(e)?.label === label);
 }
 
-export function createPageTools(preview?: (target: HTMLElement, tool: string) => void) {
+export function createPageTools(preview?: (target: { getBoundingClientRect(): DOMRect }, tool: string) => void) {
   const handles = new Map<string, Target>();
   // A per-document prefix stops an ID from one page matching another page's element.
   const prefix = Math.random().toString(36).slice(2, 5);
@@ -47,6 +47,7 @@ export function createPageTools(preview?: (target: HTMLElement, tool: string) =>
   let edited = new WeakSet<Element>();
   let next = 0;
   let owner: string | undefined;
+  let pointed: Point | undefined;
   let leaving = false;
   let submitted = false;
   const onLeave = () => { leaving = true; };
@@ -103,7 +104,7 @@ export function createPageTools(preview?: (target: HTMLElement, tool: string) =>
     if (!submit && suggests) await until(visibleOption, 1500);
     let current = await until(() => !!holder(), 1200) ? holder() : undefined;
     // A date launcher may open its overlay after the text landed. Then the overlay's own field needs it.
-    if (current && (travelField(target.label) === 'date' || field.matches('[aria-haspopup]'))) {
+    if (current && (/\b(?:date|depart\w*|return|check.?(?:in|out))\b/i.test(target.label) || field.matches('[aria-haspopup]'))) {
       let late: HTMLElement | undefined;
       const launcher = current;
       await until(() => !!(late = overlayField(launcher, target.label)), 450);
@@ -145,7 +146,8 @@ export function createPageTools(preview?: (target: HTMLElement, tool: string) =>
       return { settled: true };
     }
     const observing = observePage.safeParse(request).data;
-    const action = pageAction.safeParse(observing ? { tool: 'read' } : request).data ?? describeTarget.safeParse(request).data;
+    const action = pageAction.safeParse(observing ? { tool: 'read' } : request).data ?? describeTarget.safeParse(request).data ??
+      describePoint.safeParse(request).data;
     if (!action) return { error: 'Invalid page request.' };
     if (taskId !== owner) {
       handles.clear();
@@ -155,7 +157,7 @@ export function createPageTools(preview?: (target: HTMLElement, tool: string) =>
     try {
       if (action.tool === 'read') {
         handles.clear();
-        return readContext(handles, idOf, edited, { ...action, detail: observing?.detail });
+        return readContext(handles, idOf, edited, { ...action, ...(observing && { detail: observing.detail, level: observing.level }) });
       }
       if (action.tool === 'scroll') {
         const before = scrollY;
@@ -171,8 +173,31 @@ export function createPageTools(preview?: (target: HTMLElement, tool: string) =>
         return { scrolled: !!pane && pane.scrollTop !== inner };
       }
 
+      if (action.tool === 'describe-point') {
+        const point = pointAt(action.x, action.y);
+        pointed = 'failed' in point ? undefined : point;
+        if ('failed' in point) return point;
+        const rect = point.target ? point.element.getBoundingClientRect() : undefined;
+        if (action.preview) preview?.(rect ? point.element : { getBoundingClientRect: () =>
+          new DOMRect(action.x / 1000 * innerWidth - 12, action.y / 1000 * innerHeight - 12, 24, 24) }, 'click');
+        return { label: point.label, role: point.target?.role ?? 'surface', risk: point.risk, paymentPage: hasPaymentForm() };
+      }
+      if (action.tool === 'click_at') {
+        const point = pointAt(action.x, action.y);
+        // Only what was reviewed a moment ago may be clicked.
+        if ('failed' in point || !pointed || point.element !== pointed.element || point.label !== pointed.label || point.risk !== pointed.risk) {
+          return { stale: true, reason: 'identity', error: 'The page changed under that position.' };
+        }
+        pointed = undefined;
+        watchLeaving(true);
+        clickPoint(point.element, point.x, point.y, action.button === 'right');
+        return { dispatched: true, on: point.label };
+      }
+      if (action.tool === 'press' && !action.id) return await pressOnPage(action.key);
+
       // Text may be live (prices, countdowns). Element, role, risk and any user edit must still match.
-      const previous = handles.get(action.id);
+      const id = action.id!;
+      const previous = handles.get(id);
       const current = previous?.element.isConnected && inspectTarget(previous.element);
       const editing = action.tool === 'type' || action.tool === 'select' || (action.tool === 'describe' && !!action.preview);
       const reason = !previous ? 'expired-id' : !previous.element.isConnected ? 'removed' : !current ? 'eligibility'
@@ -180,7 +205,7 @@ export function createPageTools(preview?: (target: HTMLElement, tool: string) =>
           current.href !== previous.href ? 'identity'
         : editing && current.original !== previous.original ? 'value' : undefined;
       if (!previous || !current || reason) {
-        if (previous) handles.delete(action.id);
+        if (previous) handles.delete(id);
         return { stale: true, reason, error: 'Target unavailable or changed. Read the page again.' };
       }
       if (action.tool === 'describe') {

@@ -1,18 +1,22 @@
 import { useState } from 'react';
 import type { Progress } from '../protocol/agent';
 import { activity } from './mood';
+import { KeyboardIcon } from './icons';
 
-export function TaskProgress({ progress, answer, stop, goal }: {
+export function TaskProgress({ progress, answer, stop, goal, listening, text }: {
   progress?: Progress; answer: (value: string) => void; stop: () => void; goal?: string;
+  listening?: boolean; text?: () => void;
 }) {
   const [draft, setDraft] = useState('');
   const prompt = progress?.prompt;
   return <div className="task" data-prompt={!!prompt}>
     <div className="task-line">
-      <div>
-        <p role="status" key={progress?.turn}>{prompt ? 'Your turn' : activity(progress?.tool, progress?.label)}</p>
-        {goal && !prompt && <p className="quiet clip">{goal}</p>}
+      {/* Focusable, so the keyboard can open the full text as hovering does. */}
+      <div className="expands" tabIndex={0}>
+        <p role="status" key={progress?.turn}>{prompt ? listening ? 'I’m listening' : 'Your turn' : activity(progress?.tool, progress?.label)}</p>
+        {goal && !prompt && <p className="quiet">{goal}</p>}
       </div>
+      {text && <button type="button" className="icon-button" aria-label="Type instead" title="Stop talking and type" onClick={text}><KeyboardIcon /></button>}
       <button type="button" className="button" onClick={stop}>Stop</button>
     </div>
     {!!progress?.todos.length && <ol className="todos">

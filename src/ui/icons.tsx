@@ -13,3 +13,8 @@ export const SendIcon = icon(<path d="M12 19V5.5M6 11l6-6 6 6" />);
 export const FileIcon = icon(<path d="m19 11.5-7.3 7.3a4.6 4.6 0 0 1-6.5-6.5l7.7-7.7a3 3 0 0 1 4.3 4.3l-7.7 7.7a1.5 1.5 0 0 1-2.1-2.1l6.9-6.9" />);
 export const PageIcon = icon(<><rect x="3.5" y="4.5" width="17" height="15" rx="3" /><path d="M3.5 9h17" /></>);
 export const SpeakerIcon = icon(<path d="M5 9.5v5h3l4.5 3.5V6L8 9.5zM16 9.5a3.5 3.5 0 0 1 0 5M18.5 7a7 7 0 0 1 0 10" />);
+export const ChevronIcon = icon(<path d="m8 10 4 4 4-4" />);
+export const EyeIcon = icon(<><path d="M3.5 12S6.5 6.5 12 6.5 20.5 12 20.5 12 17.5 17.5 12 17.5 3.5 12 3.5 12z" /><circle cx="12" cy="12" r="2.4" /></>);
+export const HideIcon = icon(<path d="M4 4l16 16M9.5 6.9A8.6 8.6 0 0 1 12 6.5c5.5 0 8.5 5.5 8.5 5.5a14 14 0 0 1-2.4 3M6.2 8.4A14 14 0 0 0 3.5 12s3 5.5 8.5 5.5a8.3 8.3 0 0 0 3.6-.8" />);
+export const ModelIcon = icon(<><rect x="6" y="6" width="12" height="12" rx="3.5" /><path d="M10 3.5V6M14 3.5V6M10 18v2.5M14 18v2.5M3.5 10H6M3.5 14H6M18 10h2.5M18 14h2.5" /></>);
+export const StopIcon = icon(<rect x="7" y="7" width="10" height="10" rx="2.5" />);
