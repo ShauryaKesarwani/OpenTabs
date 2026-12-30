@@ -141,6 +141,7 @@ See [PROJECT_BRIEF.md](PROJECT_BRIEF.md) for scope and acceptance checks.
 - [x] Import preferences from ChatGPT or Claude: one prompt in a new tab, capture of the marked answer, local filtering, review, then save. Offer a prompt to copy into any other assistant. Verify with a stand-in page.
 - [ ] Verify the import with signed-in ChatGPT and Claude accounts. Both page layouts can change.
 - [ ] Add import of custom instructions and supported ChatGPT/Claude export files, and review conflicts with saved notes. No unofficial live sync.
+- [x] Run the synthetic IndexedDB retrieval benchmark at 12, 100 and 500 documents (docs/retrieval.md).
 - [ ] Measure retrieval relevance and indexing latency with large document sets. Add metadata filters and evaluate embeddings only if keyword retrieval falls short.
 
 ## Learning while using OpenTabs
