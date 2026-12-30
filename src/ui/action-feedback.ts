@@ -1,3 +1,6 @@
+import { lookAt } from './mood';
+
+// One cursor glides between actions instead of appearing anew each time.
 export function createActionFeedback(layer: () => HTMLElement | undefined) {
   let previous: { x: number; y: number } | undefined;
   let clear = () => {};
@@ -20,20 +23,33 @@ export function createActionFeedback(layer: () => HTMLElement | undefined) {
     pointer.style.transform = end;
     pointer.append(tag);
     root.append(ring, pointer);
+    lookAt(x, y);
     if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      const from = previous ?? { x: innerWidth - 62, y: innerHeight - 60 };
-      pointer.animate([{ transform: `translate(${from.x}px,${from.y}px)` }, { transform: end }],
-        { duration: 125, easing: 'ease-out' });
+      const from = previous ?? { x: innerWidth - 41, y: innerHeight - 41 };
+      const [dx, dy] = [x - from.x, y - from.y];
+      const bend = Math.min(60, Math.hypot(dx, dy) * .12) / (Math.hypot(dx, dy) || 1);
+      // A slight arc reads as a hand. The page action follows after 190 ms.
+      pointer.animate([0, .2, .45, .7, .88, 1].map(t => {
+        const arc = Math.sin(t * Math.PI) * bend;
+        return { transform: `translate(${from.x + dx * t - dy * arc}px,${from.y + dy * t + dx * arc}px)` };
+      }), { duration: 180, easing: 'cubic-bezier(.3,.1,.2,1)' });
+      pointer.animate([{ scale: 1 }, { scale: .8 }, { scale: 1 }], { delay: 180, duration: 220, easing: 'ease-out' });
+      ring.animate([{ opacity: 0, scale: 1.12 }, { opacity: 1, scale: 1 }], { delay: 90, duration: 200, easing: 'ease-out', fill: 'backwards' });
     }
     previous = { x, y };
     const listeners = new AbortController();
+    const hide = () => {
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches) return clear();
+      for (const node of [ring, pointer]) node.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180, fill: 'forwards' });
+      timer = setTimeout(clear, 180);
+    };
+    let timer = setTimeout(hide, 1100);
     clear = () => {
       listeners.abort();
       clearTimeout(timer);
       ring.remove();
       pointer.remove();
     };
-    const timer = setTimeout(clear, 1150);
     window.addEventListener('scroll', clear, { capture: true, signal: listeners.signal });
     window.addEventListener('resize', clear, { signal: listeners.signal });
   };

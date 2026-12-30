@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<title>Fixture cinema</title>
+<style>body{font:16px sans-serif;margin:20px}.city{position:fixed;inset:0;background:#fffe;padding:40px}.seat{display:inline-block;padding:8px;cursor:pointer}</style>
+<main></main>
+<div class="city" role="dialog" aria-modal="true"><h2>Popular cities</h2><button>Mumbai</button><button>Pune</button></div>
+<script>
+// Mirrors the parts of ticket sites that used to stall a task: a blocking city popup, numeric film links,
+// client-side routes, role-less seats and a payment step. Nothing leaves this page.
+const main = document.querySelector('main');
+const events = [];
+const routes = {
+  '/cinema.html': '<h1>Films</h1><a href="/movies/mumbai/king/ET00455480"><img alt="King" width="40" height="40"></a> <a href="/movies/mumbai/avengers-doomsday/ET00439706">Avengers: Doomsday<br>UA13+</a>',
+  '/movies/mumbai/avengers-doomsday/ET00439706': '<h1>Avengers: Doomsday</h1><button>Book tickets</button>',
+  '/shows': '<h1>Showtimes</h1><p>Fixture Cinema, Mumbai</p><div class="seat" data-next="/seats">07:15 PM</div>',
+  '/seats': '<h1>Select seats</h1><div class="seat">Seat F7</div><button hidden>Pay ₹540</button>',
+};
+function go(path, push = true) {
+  if (push) history.pushState({}, '', path);
+  main.innerHTML = '';
+  setTimeout(() => { main.innerHTML = routes[location.pathname] ?? 'Not found'; }, 80);
+}
+document.querySelector('.city').addEventListener('click', e => {
+  if (e.target.matches('button')) { events.push(e.target.textContent); e.currentTarget.remove(); }
+});
+main.addEventListener('click', e => {
+  const link = e.target.closest('a');
+  if (link) { e.preventDefault(); go(link.pathname); return; }
+  const text = e.target.textContent;
+  if (e.target.matches('button,.seat')) events.push(text);
+  if (text === 'Book tickets') go('/shows');
+  if (e.target.dataset.next) go(e.target.dataset.next);
+  if (text === 'Seat F7') document.querySelector('[hidden]').hidden = false;
+});
+go('', false);
+</script>
+</html>

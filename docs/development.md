@@ -10,7 +10,7 @@ OpenTabs is a local-first WXT extension for Zen/Firefox and Chromium. Keep the c
 - Prefer direct, readable code and reuse existing logic. For substantial functionality, prefer a well-supported library if it reduces complexity and fits the extension. Keep related steps together when a longer function reads more clearly. Document its purpose and any non-obvious steps or assumptions. Extract helpers and abstractions when they make the code easier to follow.
 - Validate typed tool inputs and messages at runtime. Checkpoint task state and handle MV3 suspension, navigation, cancellation and stale targets. Reconcile uncertain outcomes before retrying side effects.
 - Prefer standard WebExtensions APIs. Isolate browser-specific code and document limitations and fallbacks. Isolate overlay styles, support accessible controls and reduced motion, and animate a separate virtual cursor based on verified actions. Leave the user's pointer untouched.
-- Keep knowledge local, provider-independent, inspectable and exportable. Make passive learning opt-in, minimize collection and provider context, distinguish observations from confirmed facts, and preserve provenance and deletion semantics. Ground personal facts in evidence.
+- Keep knowledge local, provider-independent, inspectable and exportable. Local preference learning from chat is on by default; any other passive learning is opt-in. Minimize collection and provider context, distinguish observations from confirmed facts, and preserve provenance and deletion semantics. Ground personal facts in evidence.
 
 ## Security
 

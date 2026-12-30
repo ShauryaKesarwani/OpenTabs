@@ -17,7 +17,7 @@ export function Grant({ tabs }: { tabs: boolean }) {
       : 'Firefox requires permission to share page content and browsing activity with your selected provider.'}</p>
     <p>Return within one minute to continue your request.</p>
     <div className="mt-4 flex gap-3">
-      <button className="rounded bg-blue-700 px-3 py-2 text-white" onClick={() => void grant()}>Allow and return</button>
+      <button className="primary" onClick={() => void grant()}>Allow and return</button>
       <button onClick={() => window.close()}>Cancel</button>
     </div>
     <p role="alert">{error}</p>

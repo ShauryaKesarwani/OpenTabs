@@ -1,9 +1,11 @@
+import { defaultShortcut, matchesShortcut, type Shortcut } from '../settings/shortcut.ts';
+
 // Shared by repeated injections into the extension's isolated world.
 declare global {
   var openTabsRemoveShortcut: (() => void) | undefined;
 }
 
-export function installShortcut(open: () => void): () => void {
+export function installShortcut(open: () => void, shortcut: () => Shortcut = () => defaultShortcut): () => void {
   globalThis.openTabsRemoveShortcut?.();
   let timer: number | undefined;
 
@@ -14,8 +16,14 @@ export function installShortcut(open: () => void): () => void {
 
   function keydown(event: KeyboardEvent) {
     if (!event.isTrusted) return;
-    if (event.code !== 'ControlRight' || event.altKey || event.metaKey || event.shiftKey) {
+    if (!matchesShortcut(shortcut(), event)) {
       cancel();
+      return;
+    }
+    if (!shortcut().hold) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (!event.repeat) open();
       return;
     }
     if (event.repeat || timer !== undefined) return;
@@ -23,7 +31,7 @@ export function installShortcut(open: () => void): () => void {
   }
 
   function keyup(event: KeyboardEvent) {
-    if (event.isTrusted && event.code === 'ControlRight') cancel();
+    if (event.isTrusted && event.code === shortcut().code) cancel();
   }
 
   function remove() {

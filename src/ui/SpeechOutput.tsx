@@ -2,37 +2,25 @@ import { useEffect, useState } from 'react';
 import { maxSpeechAudioBytes, maxSpeechLength } from '../protocol/assistant';
 import type { PublicProvider } from '../settings/provider';
 import { requestAssistant } from './assistant-client';
+import { SpeakerIcon } from './icons';
 
 export function SpeechOutput({ provider, text }: { provider: PublicProvider['tts']; text: string }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
-  const [audio, setAudio] = useState<Blob>();
   const [audioUrl, setAudioUrl] = useState('');
-
-  useEffect(() => {
-    if (!audio) return;
-    const url = URL.createObjectURL(audio);
-    setAudioUrl(url);
-    return () => URL.revokeObjectURL(url);
-  }, [audio]);
+  useEffect(() => () => { if (audioUrl) URL.revokeObjectURL(audioUrl); }, [audioUrl]);
 
   async function generate() {
     setPending(true);
     setError('');
     try {
-      const reply = await requestAssistant({
-        type: 'speech', baseUrl: provider.baseUrl, model: provider.model, input: text,
-      });
-      if ('error' in reply) {
-        setError(reply.error);
-        return;
-      }
+      const reply = await requestAssistant({ type: 'speech', baseUrl: provider.baseUrl, model: provider.model, input: text });
+      if ('error' in reply) return setError(reply.error);
       if (!('speechAudio' in reply) || reply.speechAudio.length > Math.ceil(maxSpeechAudioBytes / 3) * 4) {
-        setError('OpenTabs did not receive audio it could play.');
-        return;
+        return setError('OpenTabs did not receive audio it could play.');
       }
-      const bytes = Uint8Array.from(atob(reply.speechAudio), (character) => character.charCodeAt(0));
-      setAudio(new Blob([bytes], { type: reply.mimeType }));
+      const bytes = Uint8Array.from(atob(reply.speechAudio), character => character.charCodeAt(0));
+      setAudioUrl(URL.createObjectURL(new Blob([bytes], { type: reply.mimeType })));
     } catch {
       setError('Could not read the generated audio.');
     } finally {
@@ -40,17 +28,14 @@ export function SpeechOutput({ provider, text }: { provider: PublicProvider['tts
     }
   }
 
-  return <div className="space-y-2 text-sm">
-    {audioUrl ? <audio src={audioUrl} controls aria-label="Latest reply, AI-generated audio"
-      className="w-full" onError={() => setError('Could not play the generated audio.')} />
-      : text.length > maxSpeechLength ? <p>This reply is too long to read aloud.</p>
-        : <>
-          <p className="break-all">Generate AI audio for the latest reply using {provider.baseUrl}.</p>
-          <button className="chat-button" type="button" disabled={pending || Boolean(audio)}
-            onClick={(event) => { if (event.nativeEvent.isTrusted) void generate(); }}>
-            {pending ? 'Generating audio…' : 'Generate speech'}
-          </button>
-        </>}
+  if (text.length > maxSpeechLength) return null;
+  return <div className="speech">
+    {audioUrl ? <audio src={audioUrl} controls autoPlay aria-label="Latest reply, AI-generated audio"
+      onError={() => setError('Could not play the generated audio.')} />
+      : <button className="button" type="button" disabled={pending} title={`AI voice from ${new URL(provider.baseUrl).hostname}`}
+        onClick={event => { if (event.nativeEvent.isTrusted) void generate(); }}>
+        <SpeakerIcon />{pending ? 'Preparing…' : 'Read aloud'}
+      </button>}
     {error && <p role="alert">{error}</p>}
   </div>;
 }

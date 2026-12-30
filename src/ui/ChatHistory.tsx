@@ -10,14 +10,10 @@ export async function historyRequest({ baseUrl, model }: PublicProvider, change:
   return reply ?? { error: 'OpenTabs did not respond. Refresh this tab to reconnect after an extension update.' };
 }
 
-export function ChatHistory({ provider, reset, showHistory, consumed }: {
-  provider: PublicProvider; reset: (chat?: Chat) => void; showHistory: boolean; consumed: () => void;
-}) {
+export function ChatHistory({ provider, choose }: { provider: PublicProvider; choose: (chat: Chat) => void }) {
   const [chats, setChats] = useState<Chat[]>();
   const [error, setError] = useState('');
-  useEffect(() => {
-    if (showHistory) { consumed(); void load(); }
-  }, [showHistory]);
+  useEffect(() => { void load(); }, []);
   async function load(id?: string) {
     setError('');
     try {
@@ -27,22 +23,12 @@ export function ChatHistory({ provider, reset, showHistory, consumed }: {
       else setChats(reply.chats);
     } catch { setError('Could not connect to OpenTabs. Refresh this tab and try History again.'); }
   }
-  return <div className="text-xs">
-    <div className="flex gap-2">
-      <button className="chat-button" onClick={() => { setError(''); setChats(undefined); reset(); }}>+ New chat</button>
-      <button className="chat-button" aria-expanded={!!chats}
-        onClick={() => chats ? setChats(undefined) : void load()}>History</button>
-    </div>
+  return <div className="history">
     {error && <p role="alert">{error}</p>}
-    {chats && <div className="mt-2 max-h-44 overflow-auto">
-      <p>This browser session · {provider.model}. Reopening a chat restores messages only.</p>
-      {!chats.length && <p>No recent chats. History is specific to this provider and model and clears on browser restart.</p>}
-      {chats.map(chat => <div key={chat.id} className="flex gap-2 border-b border-slate-600 py-2">
-        <button className="min-w-0 flex-1 truncate text-left text-sky-200" onClick={() => {
-          reset(chat); setChats(undefined);
-        }}>{chat.messages[0]?.content}</button>
-        <button onClick={() => void load(chat.id)}>Delete</button>
-      </div>)}
-    </div>}
+    {chats && !chats.length && <p className="quiet">No chats yet. They stay until you close the browser.</p>}
+    {chats?.map(chat => <div key={chat.id} className="history-row">
+      <button type="button" onClick={() => choose(chat)}>{chat.messages[0]?.content}</button>
+      <button type="button" className="link" onClick={() => void load(chat.id)}>Delete</button>
+    </div>)}
   </div>;
 }

@@ -1,4 +1,5 @@
 import { browser } from 'wxt/browser';
+import { sendToDocument } from './page-channel';
 import { tabPage } from './tab-list';
 import type { Action } from '../agent/tools';
 import type { Progress } from '../protocol/agent';
@@ -6,33 +7,40 @@ import type { PageAction } from '../protocol/page-tools';
 import { getDocumentFile, listDocuments } from '../documents';
 import { providerPermission } from '../settings/provider';
 import { trace } from '../agent/diagnostics';
-import { literalQuery, routineAction } from '../agent/routine';
+import { mayActivate, mayNavigate, maySwitch, privateText } from '../agent/policy';
+import type { PageDetail } from '../agent/compact';
 import { travelField } from '../agent/travel';
+import { z } from '../protocol/schema';
+
+const risk = z.enum(['none', 'book', 'commit']);
+const described = z.object({ label: z.string().min(1), role: z.string(), risk, submitRisk: risk.optional(),
+  paymentPage: z.boolean(), href: z.string().optional(), blank: z.boolean().optional(),
+  options: z.array(z.object({ index: z.number(), label: z.string() })).optional() });
 
 export class TaskError extends Error {}
 export class StaleTarget extends TaskError {}
 
 export type Scope = { tabId: number; windowId: number; url: string; documentKey: string; documentId?: string };
+export type Policy = { goal: string; said: string; memories: string[]; preferences: string[]; suspicious: boolean; links: string[] };
 
-export function browserExecutor(scope: Scope, signal: AbortSignal, goal: string, suspicious: boolean, taskId: string, plannedTravel: boolean) {
-  const origin = new URL(scope.url).origin;
-  async function page(action: PageAction | { tool: 'describe'; id: string; expectedText?: string; preview?: string; reviewSearch?: true } |
+export function browserExecutor(scope: Scope, signal: AbortSignal, policy: Policy, taskId: string) {
+  const { goal, said, memories, preferences, suspicious, links } = policy;
+  const { origin } = new URL(scope.url);
+  async function page(action: PageAction | { tool: 'describe'; id: string; preview?: string } | { tool: 'settle' } | { tool: 'observe'; detail: PageDetail } |
     { tool: 'prepare-file'; label: string } |
     { type: 'attach-once'; ticket: string; index: number; name: string; mime: string; bytes: string }) {
     signal.throwIfAborted();
     const tool = 'tool' in action ? action.tool : action.type;
-    const message = {
-      type: 'agent-page', documentKey: scope.documentKey, url: scope.url, action, taskId,
-    };
+    const message = { type: 'agent-page', documentKey: scope.documentKey, action, taskId };
     let result: unknown;
-    // The document key and exact location are independently checked by the top frame.
-    // Some browser versions reject documentId. A missing response to a write is ambiguous.
-    const attempts = tool === 'read' || tool === 'describe' ? 3 : 1;
+    // The top frame checks its own document key, so a message can never reach a later page.
+    // A missing response to a write is ambiguous and is never sent twice.
+    const attempts = tool === 'read' || tool === 'observe' || tool === 'describe' ? 3 : 1;
     for (let attempt = 1; attempt <= attempts; attempt++) {
       if (attempt > 1) await new Promise(resolve => setTimeout(resolve, 100 * attempt));
       signal.throwIfAborted();
       try {
-        result = await browser.tabs.sendMessage(scope.tabId, message, { frameId: 0 });
+        result = await sendToDocument(scope.tabId, scope.documentKey, message, signal);
         if (result) break;
         trace('page.channel', { tab: scope.tabId, tool, attempt, reason: 'missing-response' });
       } catch (error) {
@@ -41,21 +49,25 @@ export function browserExecutor(scope: Scope, signal: AbortSignal, goal: string,
       }
     }
     signal.throwIfAborted();
-    if (!result || typeof result !== 'object') throw new TaskError('Lost contact with the page. Check for changes before retrying.');
+    if (!result || typeof result !== 'object') {
+      // A click or Enter that leaves the page often closes the channel before it can answer.
+      if (tool === 'click' || tool === 'press' || tool === 'type') return { dispatched: true, unconfirmed: true };
+      throw new TaskError('Lost contact with the page. Check for changes before retrying.');
+    }
     if ('stale' in result) {
       const reason = 'reason' in result && typeof result.reason === 'string' &&
-        ['expired-id','removed','eligibility','identity','value','form','search'].includes(result.reason) ? result.reason : 'changed';
+        ['expired-id','removed','eligibility','identity','value'].includes(result.reason) ? result.reason : 'changed';
       trace('page.stale', { tab: scope.tabId, tool, reason });
       throw new StaleTarget('The target changed before the action. Check the page and try again.');
     }
     if ('error' in result) {
-      trace('page.reject', { tab: scope.tabId, tool, reason: result.error === 'route-changed' ? 'route-changed' : 'verification' });
-      if ('tool' in action && action.tool === 'prepare-file') {
+      trace('page.reject', { tab: scope.tabId, tool, reason: 'verification' });
+      if (tool === 'prepare-file') {
         throw new TaskError('Could not match one empty upload field. Choose it in Add files / Documents.');
       }
       throw new TaskError('The page operation could not be verified. Check the field before retrying.');
     }
-    if (tool === 'read' && 'elements' in result && Array.isArray(result.elements)) {
+    if ((tool === 'read' || tool === 'observe') && 'elements' in result && Array.isArray(result.elements)) {
       const fields = result.elements.map(e => travelField(e.label));
       trace('page.snapshot', { tab: scope.tabId, count: result.elements.length,
         from: fields.filter(f => f === 'from').length, to: fields.filter(f => f === 'to').length,
@@ -70,11 +82,12 @@ export function browserExecutor(scope: Scope, signal: AbortSignal, goal: string,
     return tabPage(open, action);
   }
 
+  let opens: string | undefined;
   async function prompt(action: Action, preview = false): Promise<Progress['prompt']> {
     if (action.tool === 'ask') return { kind: 'question', text: action.question, choices: action.choices };
     let text: string;
     let destination: string | undefined;
-    let evidence: object = {};
+    let automatic = false;
     if (action.tool === 'attach') {
       const target = await page({ tool: 'prepare-file', label: action.label });
       if (!('ticket' in target) || typeof target.ticket !== 'string' || !('label' in target) ||
@@ -86,56 +99,49 @@ export function browserExecutor(scope: Scope, signal: AbortSignal, goal: string,
       return { kind: 'attachment', choices: ['Decline'], attachment: { ticket: target.ticket, index: 0, files },
         text: `${origin}\nAttach to: ${target.label}\nThis site can read or upload your file immediately.` };
     }
-    if (action.tool === 'search') {
-      const target = await page({ tool: 'describe', id: action.id, reviewSearch: true, ...(preview && { preview: action.tool }) });
-      evidence = target;
-      if (!('search' in target) || typeof target.search !== 'string' || new URL(target.search).origin !== origin ||
-          !('query' in target) || typeof target.query !== 'string') {
-        trace('search.unavailable', { tab: scope.tabId, reason: 'searchBox' in target ? 'query-not-verified' : 'not-native-search' });
-        throw new StaleTarget('No verified search field. The page may use a custom search widget.');
-      }
-      destination = target.search;
-      const url = new URL(destination);
-      text = `Search this site for ${JSON.stringify(target.query)}?\n${url.origin}${url.pathname}`;
-    } else if (action.tool === 'click' || action.tool === 'type' || action.tool === 'select' || action.tool === 'press') {
-      const target = await page({ tool: 'describe', id: action.id,
-        ...(preview && { preview: action.tool }),
-        ...(action.tool === 'type' && action.text === literalQuery(goal) && { expectedText: action.text }) });
-      evidence = target;
-      if (!('label' in target) || typeof target.label !== 'string' || !target.label.trim()) throw new Error('Stale target');
-      if (action.tool === 'type' && 'matchesSearch' in target && target.matchesSearch === true) return;
-      text = `${origin}\n${action.tool === 'click' ? 'Click' : 'Replace text in'}: ${target.label.slice(0, 200)}`;
+    if (action.tool === 'click' || action.tool === 'type' || action.tool === 'select' || action.tool === 'press') {
+      const target = described.parse(await page({ tool: 'describe', id: action.id, ...(preview && { preview: action.tool }) }));
+      const enters = (action.tool === 'press' && action.key === 'Enter') || (action.tool === 'type' && action.submit);
+      const activates = action.tool === 'click' || (action.tool === 'press' && ['Enter', 'Space'].includes(action.key));
+      // Enter in a text field submits it; anywhere else it activates the control itself.
+      const risk = target.role === 'textbox' ? (enters ? target.submitRisk ?? 'commit' : 'none') : activates ? target.risk : 'none';
+      automatic = mayActivate(goal, risk, target.paymentPage) &&
+        !(action.tool === 'type' && privateText(action.text, said, memories, preferences));
+      text = `${origin}\n${action.tool === 'click' ? 'Click' : 'Replace text in'}: ${target.label}`;
       if (action.tool === 'press') text = `${origin}\nPress ${action.key} on: ${target.label}`;
-      if (action.tool === 'type') text += `\nText: ${JSON.stringify(action.text)}`;
+      if (action.tool === 'type') text += `\nText: ${JSON.stringify(action.text)}${action.submit ? '\nThen press Enter' : ''}`;
       if (action.tool === 'select') {
-        const option = 'options' in target && Array.isArray(target.options) &&
-          target.options.find(item => item.index === action.index);
-        if (!option || typeof option.label !== 'string') throw Error('Option unavailable');
+        const option = target.options?.find(item => item.index === action.index);
+        if (!option) throw new StaleTarget('Option unavailable');
         text = `${origin}\nSelect in ${target.label}: ${JSON.stringify(option.label)} (${action.index})`;
       }
+      // Scripted clicks cannot open tabs themselves, so the worker opens links that ask for one.
+      if (action.tool === 'click' && target.blank && target.href) opens = target.href;
     } else if (action.tool === 'navigate') {
       destination = new URL(action.url).href;
+      automatic = mayNavigate(goal, said, destination, scope.url, links.includes(destination), memories, preferences);
       text = `Open in ${action.newTab ? 'a new tab' : 'this tab'}?\n${destination}`;
     } else if (action.tool === 'switch_tab') {
-      if (!await browser.permissions.contains({ permissions: ['tabs'] })) throw new Error('Tab unavailable');
-      const target = await browser.tabs.get(action.tabId);
-      if (!target.url || target.windowId !== scope.windowId || target.incognito || target.active ||
-          target.status !== 'complete' || !/^https?:\/\//.test(target.url)) throw new Error('Tab changed');
+      if (!await browser.permissions.contains({ permissions: ['tabs'] })) throw new TaskError('Tab access required.');
+      const target = await browser.tabs.get(action.tabId).catch(() => undefined);
+      if (!target?.url || target.windowId !== scope.windowId || target.incognito || target.active ||
+          !/^https?:\/\//.test(target.url)) throw new TaskError('That tab is unavailable. Look it up again.');
       const url = new URL(target.url);
-      if (url.username || url.password) throw new Error('Unsafe destination');
+      if (url.username || url.password) throw new TaskError('Unsafe destination.');
       destination = url.href;
+      automatic = maySwitch(goal, target.title ?? '', destination);
       text = `Switch to tab ${action.tabId}?\n${destination}`;
     } else return;
-    const automatic = !suspicious && routineAction(goal, action, evidence, destination, plannedTravel);
+    automatic &&= !suspicious;
     if (suspicious) text = `Possible instructions in page content. Check this action against your request.\n${text}`;
     if (destination) {
       const access = await browser.permissions.contains({ origins: [providerPermission(destination)] });
       text += '\nContinue shares the destination page and permitted recent tabs with your provider.' +
         (access ? '' : ' If the panel is hidden, open OpenTabs there from the toolbar.');
       return { kind: 'approval', text, choices: ['Allow & continue', 'Allow & pause', 'Decline'], destination,
-        automatic: automatic && (access || action.tool === 'search') };
+        automatic: automatic && access };
     }
-    return { kind: 'approval', text, choices: ['Allow once', 'Decline'], destination, automatic };
+    return { kind: 'approval', text, choices: ['Allow once', 'Decline'], automatic };
   }
 
   async function execute(action: Exclude<Action, { tool: 'screenshot' }>, requested?: Progress['prompt'], answer?: string) {
@@ -152,40 +158,24 @@ export function browserExecutor(scope: Scope, signal: AbortSignal, goal: string,
       }
       return { attached: true };
     }
-    if (action.tool === 'switch_tab' || action.tool === 'navigate') await page({ tool: 'read' });
+    opens = undefined;
     // Recompute the approval at execution time. The model cannot supply the confirmation.
     const required = await prompt(action, true);
     signal.throwIfAborted();
-    if (action.tool === 'type' && !required) return { verified: true, searchReady: true, unchanged: true };
-    if (required?.kind === 'approval' && (requested?.kind !== 'approval' ||
-        required.text !== requested.text || required.destination !== requested.destination ||
-        (requested.automatic ? !required.automatic : !answer || !required.choices.includes(answer) || answer === 'Decline'))) {
+    // An automatic step must still qualify. A reviewed one must match exactly what the user saw.
+    if (required?.kind === 'approval' && (requested?.kind !== 'approval' || required.destination !== requested.destination ||
+        (requested.automatic ? !required.automatic : required.text !== requested.text || !answer ||
+          !required.choices.includes(answer) || answer === 'Decline'))) {
       throw new StaleTarget('The destination or action changed before execution.');
     }
-    if (['type', 'select', 'click', 'search', 'press'].includes(action.tool)) {
-      await new Promise(resolve => setTimeout(resolve, 145));
+    if (['type', 'select', 'click', 'press'].includes(action.tool)) {
+      await new Promise(resolve => setTimeout(resolve, 190));
       signal.throwIfAborted();
     }
     switch (action.tool) {
       case 'ask': return { answer };
       case 'todos': return { updated: true };
       case 'tabs': return tabs(action);
-      case 'search': {
-        const url = required?.destination;
-        if (!url) throw new TaskError('Search destination unavailable.');
-        const result = await page(action);
-        if (!('dispatched' in result) || !result.dispatched) throw new TaskError('Check whether the search ran.');
-        trace('search.dispatch', { tab: scope.tabId, tool: 'method' in result && result.method === 'click' ? 'click' : 'requestSubmit' });
-        if ('intercepted' in result && result.intercepted && (required?.automatic || answer === 'Allow & continue')) {
-          await new Promise(resolve => setTimeout(resolve, 350));
-          const tab = await browser.tabs.get(scope.tabId).catch(() => undefined);
-          if (!signal.aborted && tab?.status === 'complete' && tab.url === scope.url) {
-            trace('search.in-place', { tab: scope.tabId });
-            return { inPlace: true };
-          }
-        }
-        return { tabId: scope.tabId, url };
-      }
       case 'wait':
         await new Promise<void>((resolve, reject) => {
           const timer = setTimeout(resolve, action.ms);
@@ -201,18 +191,25 @@ export function browserExecutor(scope: Scope, signal: AbortSignal, goal: string,
           : action.newTab ? await browser.tabs.create({ url, windowId: scope.windowId })
             : await browser.tabs.update(scope.tabId, { url });
         if (!tab?.id || tab.windowId !== scope.windowId ||
-            (action.tool === 'switch_tab' && tab.url !== url)) throw new Error('Destination changed');
+            (action.tool === 'switch_tab' && tab.url !== url)) throw new TaskError('Destination changed.');
         return { tabId: tab.id, url };
       }
+      case 'click':
+        if (opens) {
+          const tab = await browser.tabs.create({ url: opens, windowId: scope.windowId, openerTabId: scope.tabId });
+          if (!tab.id) throw new TaskError('Could not open the link.');
+          return { tabId: tab.id, url: opens };
+        }
+        return page(action);
       default: return page(action);
     }
   }
 
-  async function observe() {
-    let currentPage = await page({ tool: 'read' });
-    if ('limited' in currentPage) {
-      await new Promise(resolve => setTimeout(resolve, 450));
-      currentPage = await page({ tool: 'read' });
+  async function observe(detail: PageDetail) {
+    let currentPage = await page({ tool: 'observe', detail });
+    for (let wait = 400; 'limited' in currentPage && wait <= 1600; wait *= 2) {
+      await new Promise(resolve => setTimeout(resolve, wait));
+      currentPage = await page({ tool: 'observe', detail });
     }
     return { origin, currentPage };
   }
@@ -220,5 +217,5 @@ export function browserExecutor(scope: Scope, signal: AbortSignal, goal: string,
     const result = await tabs({ tool: 'tabs' });
     return 'tabs' in result ? result.tabs.slice(0, 10) : undefined;
   }
-  return { observe, execute, prompt, recentTabs };
+  return { observe, execute, prompt, recentTabs, settle: () => page({ tool: 'settle' }) };
 }

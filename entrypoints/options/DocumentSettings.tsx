@@ -67,7 +67,7 @@ function DocumentImport({ refresh }: { refresh: () => void }) {
         add(event.currentTarget.files);
         event.currentTarget.value = '';
       }} />
-      <button className="rounded-md border px-3 py-2 font-medium disabled:opacity-50"
+      <button className="primary"
         disabled={!!queue.length} onClick={() => void choose()}>Add files</button>
       <span>{queue.length ? 'Review your selection below.' : 'Or drop PDF, PNG, JPEG, WebP, TXT or MD files here.'}</span>
     </div>
@@ -116,12 +116,12 @@ function DocumentRow({ item, refresh }: { item: DocumentInfo; refresh: () => voi
     }
   }
 
-  return <li className="border-t border-slate-300 py-3">
+  return <li className="memory">
     <fieldset disabled={busy} className="min-w-0 space-y-2 wrap-anywhere text-sm">
       <legend className="text-base font-medium"><bdi>{item.name}</bdi></legend>
       <p>{fileDetails(item)} · {storage}<br />Added {new Date(item.createdAt).toLocaleString()}</p>
       {item.location && <p>Location: <bdi>{item.location}</bdi></p>}
-      {text && <textarea className="w-full rounded border p-2" rows={6} aria-label="Saved text" value={text} readOnly />}
+      {text && <textarea className="w-full" rows={6} aria-label="Saved text" value={text} readOnly />}
       {item.hasText && <label className="flex items-center gap-2">
         <input type="checkbox" checked={item.share} onChange={(event) => {
           const share = event.currentTarget.checked;
@@ -179,8 +179,8 @@ export function DocumentSettings() {
     return () => window.removeEventListener('focus', refresh);
   }, []);
 
-  return <section className="mt-6 space-y-3 border-t border-slate-300 pt-4" aria-labelledby="document-heading">
-    <h2 id="document-heading" className="text-xl font-semibold">Document library</h2>
+  return <section className="space-y-3" aria-labelledby="document-heading">
+    <h2 id="document-heading">Documents</h2>
     <p className="text-sm">Files stay local until you attach one to a site. Text sharing is off by default.</p>
     <Attachment items={items} />
     <DocumentImport refresh={refresh} />

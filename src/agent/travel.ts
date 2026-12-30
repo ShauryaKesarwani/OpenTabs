@@ -14,7 +14,7 @@ export function namedRoute(goal: string) {
   if (/\b(from|to|on|in|with|for|at)\b/i.test(`${from} ${to}`) || from.toLowerCase() === to.toLowerCase()) return;
   return { site: site!.toLowerCase(), from, to, query: `${site} flights ${from} to ${to}` };
 }
-type Control = { id: string; label: string; role: string; option?: boolean; format?: string; combo?: boolean };
+type Control = { id: string; label: string; role: string; option?: boolean; format?: string; combo?: boolean; value?: string };
 
 export function travelField(label: string) {
   if (/^(?:where )?from\b|^(?:origin|departure airport|departing from)\b/i.test(label)) return 'from';
@@ -55,17 +55,6 @@ function matchesCity(label: string, city: string) {
   return !/\b(select all|nearby|other|pay|book|delete|send|confirm|submit)\b/i.test(label);
 }
 
-export function requestedTravelControl(goal: string, action: Action, target: { label: string; option?: boolean; format?: string }, now = new Date()) {
-  const trip = itinerary(goal, now);
-  if (!trip) return false;
-  const field = travelField(target.label);
-  if (action.tool === 'type' && field) return action.text === trip[field] &&
-    (field !== 'date' || target.format === 'YYYY-MM-DD');
-  if (action.tool !== 'click') return false;
-  if (target.option) return matchesCity(target.label, trip.from) || matchesCity(target.label, trip.to);
-  return !!(field && trip[field]) || !!trip.date && dateOf(target.label, now, true) === trip.date;
-}
-
 export function travelControls(observation: unknown) {
   const page = (observation as { currentPage?: { elements?: Control[] } } | undefined)?.currentPage;
   return page?.elements ?? [];
@@ -92,9 +81,11 @@ export function travelStep(context: Context, goal: string, now = new Date()): De
       'verified' in last.result && last.result.verified) {
     const city = last.action.text;
     if (city === trip.from || city === trip.to) {
-      const option = unique(controls.filter(c => c.option && matchesCity(c.label, city)));
+      const matches = controls.filter(c => c.option && matchesCity(c.label, city));
+      // "Mumbai, Maharashtra" is the city itself; "Mumbai City, …" is another place.
+      const option = unique(matches) ?? unique(matches.filter(c => c.label.toLowerCase().startsWith(`${city.toLowerCase()},`)));
       if (option) return { id, action: { tool: 'click', id: option.id } };
-      if (controls.some(c => c.option) || ('combo' in last.result && last.result.combo)) return;
+      if (controls.some(c => c.option)) return;
     }
   }
   if (controls.some(c => c.option)) return;
@@ -103,6 +94,7 @@ export function travelStep(context: Context, goal: string, now = new Date()): De
     if (!text || steps.some(s => s.action.tool === 'type' && s.action.text === text &&
         s.result && typeof s.result === 'object' && 'verified' in s.result && s.result.verified)) continue;
     const candidates = controls.filter(c => travelField(c.label) === field);
+    if (field !== 'date' && candidates.some(c => c.value && matchesCity(c.value, text))) continue;
     const input = unique(candidates.filter(c => c.role === 'textbox'));
     if (input && (field !== 'date' || input.format === 'YYYY-MM-DD')) {
       return { id, action: { tool: 'type', id: input.id, text } };

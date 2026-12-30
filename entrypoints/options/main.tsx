@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { getAssistantVisibility, setAssistantVisibility } from '../../src/settings/assistant-visibility';
 import { ProviderSettingsForm } from './ProviderSettingsForm';
+import { AssistantSettings } from './AssistantSettings';
 import { MemorySettings } from './MemorySettings';
 import { DocumentSettings } from './DocumentSettings';
 import { Grant } from './Grant';
@@ -17,7 +18,7 @@ function Settings() {
 
   useEffect(() => {
     if (location.hash.startsWith('#documents')) document.getElementById('documents')?.scrollIntoView({ behavior: 'instant' });
-    const sections = ['providers', 'stt', 'documents', 'memories', 'general'];
+    const sections = ['providers', 'stt', 'assistant', 'memories', 'documents', 'general'];
     const update = () => {
       const current = sections.filter(id => (document.getElementById(id)?.getBoundingClientRect().top ?? Infinity) <= 130);
       setActive(window.scrollY + innerHeight >= document.documentElement.scrollHeight - 1 ? 'general' : current.at(-1) ?? 'providers');
@@ -49,7 +50,7 @@ function Settings() {
       <aside>
         <div className="brand"><img src="/icons/blob-48.png" width="36" height="36" alt="" />OpenTabs</div>
         <nav aria-label="Settings">
-          {Object.entries({ providers: 'Providers', stt: 'Voice', documents: 'Documents', memories: 'Memories', general: 'General' })
+          {Object.entries({ providers: 'Providers', stt: 'Voice', assistant: 'Assistant', memories: 'Memories', documents: 'Documents', general: 'General' })
             .map(([id, label]) => <a key={id} href={`#${id}`} aria-current={active === id ? 'location' : undefined}
               onClick={() => setActive(id)}>{label}</a>)}
         </nav>
@@ -57,13 +58,14 @@ function Settings() {
       <main>
         <h1>Settings</h1>
         <div id="providers"><ProviderSettingsForm /></div>
-        <div id="documents"><DocumentSettings /></div>
+        <div id="assistant"><AssistantSettings /></div>
         <div id="memories"><MemorySettings /></div>
+        <div id="documents"><DocumentSettings /></div>
         <section id="general">
           <h2>General</h2>
           <Permissions />
           <Reminders />
-          <label className="visibility-setting">
+          <label className="check">
             <input type="checkbox" checked={visible === true} disabled={visible === null || saving}
               onChange={(event) => void save(event.currentTarget.checked)} />
             Show the floating character on the test page

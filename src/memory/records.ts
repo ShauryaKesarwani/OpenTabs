@@ -3,7 +3,7 @@ export const memoryLimit = 500;
 export interface Memory {
   id: string;
   text: string;
-  source: 'user-command' | 'learned';
+  source: 'user-command' | 'learned' | 'imported';
   evidenceCount?: number;
   createdAt: number;
   updatedAt: number;
@@ -53,4 +53,11 @@ export function selectMemories(records: Memory[], query: string): string[] {
     .sort((a, b) => b.score - a.score || b.record.updatedAt - a.record.updatedAt)
     .slice(0, 3)
     .map(({ record }) => record.text);
+}
+
+// Short habits apply to every request, so they need no keyword match. Only records the user chose to share.
+export function sharedPreferences(records: Memory[]): string[] {
+  return records.filter(record => record.scope === 'chat' && (record.source === 'imported' || record.source === 'learned') &&
+    typeof record.text === 'string' && record.text.length <= 200)
+    .sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 25).map(record => record.text);
 }

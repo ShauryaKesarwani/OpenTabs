@@ -1,6 +1,5 @@
 import { browser } from 'wxt/browser';
 import type { Continuation } from './continuation';
-import { sameSearch, sameLanding } from './routine';
 import { trace } from './diagnostics';
 
 // Serialize browser dispatch with destination events and one-shot claims. In particular,
@@ -52,13 +51,11 @@ export function installHandoffs() {
       if (!item) return;
       if (tab.url === 'about:blank' || change.url === 'about:blank') return;
       if (change.url && change.url !== item.url && /^https?:\/\//.test(change.url) &&
-          (item.arriving || sameLanding(item.url, change.url))) {
+          item.arriving) {
         const url = new URL(change.url);
         if (url.username || url.password) return replace(id);
-        const automatic = !!item.auto && (sameLanding(item.url, url.href) ||
-          (item.action.tool === 'search' && sameSearch(item.url, url.href)));
-        trace('handoff.redirect', { tab: id, automatic });
-        await replace(id, { ...item, url: url.href, auto: automatic, redirected: true, arriving: change.status !== 'complete' });
+        trace('handoff.redirect', { tab: id });
+        await replace(id, { ...item, url: url.href, redirected: true, arriving: change.status !== 'complete' });
       } else if (change.url && change.url !== item.url) {
         trace('handoff.drop', { tab: id, reason: 'unplanned-navigation' });
         await replace(id);

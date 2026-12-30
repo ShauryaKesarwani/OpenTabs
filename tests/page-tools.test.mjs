@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { pageAction } from '../src/protocol/page-tools.ts';
 
 test('only bounded, strict page actions are exposed to the provider', () => {
@@ -11,106 +12,117 @@ test('only bounded, strict page actions are exposed to the provider', () => {
     { tool: 'read', script: 'alert(1)' }, { tool: 'scroll', direction: 'left' },
     { tool: 'describe', id: 'id' }, { tool: 'click', id: '' },
     { tool: 'type', id: 'id', text: 'x'.repeat(2001) },
-    { tool: 'search', id: '1.1', url: 'https://other.invalid' },
+    { tool: 'search', id: '1.1' }, { tool: 'type', id: 'id', text: 'a', approved: true },
   ]) assert.equal(pageAction.safeParse(request).success, false);
 });
 
 // Runs in the controlled browser fixture below.
 async function exercise(createPageTools) {
   const run = createPageTools();
-  const read = () => run({ tool: 'read' });
+  const read = mode => run({ tool: 'read', ...(mode && { mode }) });
+  const find = async (label, mode) => (await read(mode)).elements.find(e => e.label === label);
+  const add = html => {
+    const box = document.createElement('div');
+    box.innerHTML = html;
+    document.body.prepend(box);
+    return box;
+  };
+  const out = {};
   const input = document.querySelector('input');
   const button = document.querySelector('button');
   let clicks = 0;
-  let edits = 0;
   button.addEventListener('click', () => clicks++);
-  input.addEventListener('input', () => edits++);
+
   const snapshot = await read();
+  out.text = snapshot.text;
+  out.uploads = snapshot.uploads;
+  out.elements = snapshot.elements.map(({ id, ...rest }) => rest);
   const [field, toggle] = snapshot.elements;
-  const description = await run({ tool: 'describe', id: field.id });
+  out.description = await run({ tool: 'describe', id: field.id });
   input.value = 'user edit';
-  const type = id => run({ tool: 'type', id, text: 'new' });
-  const changed = await type(field.id);
-  const preserved = input.value;
-  const next = await read();
-  const fresh = next.elements[0].id;
-  document.querySelector('h1').append('!');
-  await Promise.resolve();
-  document.querySelector('h1').textContent = 'Public';
-  const typed = await type(fresh);
-  const replay = await type(fresh);
-  const click = id => run({ tool: 'click', id });
-  const old = (await read()).elements[1].id;
+  const type = (id, text = 'new') => run({ tool: 'type', id, text });
+  out.userEdit = [(await type(field.id)).reason, input.value];
+  out.stableId = (await read()).elements[0].id === field.id;
+  out.typed = await type(field.id);
+  out.replay = (await type(field.id)).reason;
+  out.ownEdit = (await find('Query')).value;
+
+  await read();
   button.textContent = 'Delete';
-  const renamed = await click(old);
+  out.riskChanged = (await run({ tool: 'click', id: toggle.id })).reason;
+  button.textContent = 'Show fewer';
+  await read();
   button.textContent = 'Show more';
-  const beforeNavigation = (await read()).elements[1].id;
-  history.pushState({}, '', '#other');
-  const navigated = await click(beforeNavigation);
-  const clicked = await click((await read()).elements[1].id);
-  document.body.insertAdjacentHTML('afterbegin', `<select aria-label="Region"><option>East</option><option>West</option></select>
-    <p style="position:absolute;top:130vh">Below viewport</p><style>/* never share */</style>`);
-  const forms = await run({ tool: 'read', mode: 'forms' });
-  const region = forms.elements[0];
-  const selected = await run({ tool: 'select', id: region.id, index: 1 });
-  const interactive = await run({ tool: 'read', mode: 'interactive' });
-  const full = await run({ tool: 'read', mode: 'full' });
-  const article = await run({ tool: 'read', mode: 'article' });
-  const modes = [forms.text, forms.elements.map(item => item.role), selected.verified,
-    document.querySelector('select').value, interactive.text, full.text, full.elements.length,
-    article.text?.includes('Below viewport')];
-  const optionId = (await read()).elements[0].id;
-  document.querySelector('option').value = 'changed';
-  const option = await run({ tool: 'select', id: optionId, index: 0 });
-  const oldInput = (await read()).elements[1].id;
+  out.clicked = await run({ tool: 'click', id: toggle.id });
+  out.clicks = clicks;
+  await read();
   input.replaceWith(input.cloneNode());
-  const replaced = await type(oldInput);
-  const form = document.createElement('form');
-  form.action = location.href.split('#')[0];
-  form.setAttribute('role', 'search');
-  form.innerHTML = '<input type="search" name="q" aria-label="Search" value="Kolkata"><button>Search</button>';
-  document.body.prepend(form);
-  const search = async () => (await read()).elements[0];
-  const initial = await search();
-  form.method = 'post';
-  const staleSearch = await run({ tool: 'search', id: initial.id });
-  const blocked = [(await search()).search];
-  form.method = 'get';
-  form.action = 'https://other.invalid/search';
-  blocked.push((await search()).search);
-  form.action = location.href.split('#')[0];
-  form.querySelector('input').addEventListener('input', event => {
-    event.target.replaceWith(event.target.cloneNode());
-  });
-  const edit = await run({ tool: 'type', id: (await search()).id, text: 'Mumbai' });
-  const refreshed = await search();
-  const recovered = await run({ tool: 'describe', id: refreshed.id });
-  form.insertAdjacentHTML('beforeend', '<input type="hidden" name="redirect" value="changed">');
-  const drift = await run({ tool: 'describe', id: refreshed.id });
-  form.insertAdjacentHTML('beforeend', '<input type="file" name="resume">');
-  blocked.push((await search()).search);
-  form.remove();
-  const tools = document.createElement('div');
-  tools.innerHTML = `<button aria-label="Choose cabin class"><svg aria-hidden="true"></svg></button>
-    <input type="button" value="Price alerts"><div role="button" tabindex="0">View schedule</div>
-    <button>Confirm purchase</button><form method="post"><input type="text" aria-label="Order" role="combobox">
-    <button>Send</button></form>`;
-  document.body.prepend(tools);
-  const observed = (await read()).elements.slice(0, 4);
+  out.replaced = (await type(field.id)).reason;
+
+  const select = add('<select aria-label="Region"><option>East</option><option>West</option></select>');
+  const region = await find('Region');
+  out.selected = [await run({ tool: 'select', id: region.id, index: 1 }), select.firstChild.value];
+  await read();
+  select.querySelector('option').value = 'changed';
+  out.optionChanged = (await run({ tool: 'select', id: region.id, index: 0 })).reason;
+  select.remove();
+
+  // Enter reaches the page first, then does what the browser would have done.
   const pressed = [];
-  tools.querySelector('button').addEventListener('click', () => pressed.push('activated'));
-  tools.querySelector('form').addEventListener('submit', e => { e.preventDefault(); pressed.push('submitted'); });
-  tools.querySelector('form').addEventListener('keydown', () => pressed.push('unsafe'));
-  await run({ tool: 'press', id: observed[0].id, key: 'Enter' });
-  const unsafe = await run({ tool: 'press', id: (await read()).elements[3].id, key: 'Enter' });
-  tools.remove();
-  const scroll = await run({ tool: 'scroll', direction: 'down' });
-  return { snapshot, description, preserved, typed, edits, clicks, clicked, scroll, modes,
-    controls: observed.map(e => e.label), pressed, refused: !!unsafe.error,
-    guarded: !!initial.search && !!staleSearch.error && blocked.every(flag => !flag),
-    remount: [edit.searchReady, recovered.query, drift.stale],
-    rejected: [changed, replay, renamed, navigated, option, replaced].every(result => !!result.error),
-    rotated: fresh !== field.id && fresh !== toggle.id };
+  const search = add(`<form role="search"><textarea name="q" role="combobox" aria-label="Search"></textarea>
+    <button>Search</button></form>`);
+  search.addEventListener('submit', e => { e.preventDefault(); pressed.push(new FormData(e.target).get('q')); });
+  const box = await find('Search');
+  out.searchRisk = (await run({ tool: 'describe', id: box.id })).submitRisk;
+  await run({ tool: 'type', id: box.id, text: 'kolkata', submit: true });
+  search.firstChild.method = 'post';
+  out.postRisk = (await run({ tool: 'describe', id: (await find('Search')).id })).submitRisk;
+  search.remove();
+
+  // A launcher field moves focus to its own overlay input, as Google Flights does.
+  const overlay = add(`<input role="combobox" aria-label="Where to?"><div hidden><input aria-label="Where else?"></div>`);
+  const [launcher, inner] = overlay.querySelectorAll('input');
+  launcher.addEventListener('focus', () => { inner.parentElement.hidden = false; inner.focus(); });
+  out.moved = await type((await find('Where to?')).id, 'Kolkata');
+  out.movedValue = [launcher.value, inner.value];
+  overlay.remove();
+
+  // Its date overlay opens a moment after the click, over the field that already took the text.
+  const dates = add(`<input aria-label="Departure"><div role="dialog" aria-modal="true" hidden style="position:fixed;inset:0;background:#fff">
+    <input aria-label="Departure"></div>`);
+  const [closed, open] = dates.querySelectorAll('input');
+  closed.addEventListener('click', () => setTimeout(() => { closed.value = ''; open.parentElement.hidden = false; }, 200));
+  out.late = [await type((await find('Departure')).id, '2 January 2027'), open.value];
+  dates.remove();
+
+  const spinner = add('<div role="progressbar">Loading results</div>');
+  setTimeout(() => { spinner.textContent = 'Two results'; }, 1500);
+  out.loading = [(await read()).loading];
+  await run({ tool: 'settle' });
+  out.loading.push((await read()).text.startsWith('Two results'));
+  spinner.remove();
+
+  const widgets = add(`<button aria-label="Choose cabin class"><svg aria-hidden="true"></svg></button>
+    <input type="button" value="Price alerts"><div style="cursor:pointer">View schedule</div>
+    <label>Nonstop<input type="checkbox"></label><button>Pay now</button><button>Sign in</button><div class="host"></div>`);
+  widgets.querySelector('.host').attachShadow({ mode: 'open' }).innerHTML = '<button>In shadow</button>';
+  out.controls = (await read()).elements.slice(0, 6).map(e => [e.label, e.role, !!e.needsApproval]);
+  widgets.querySelector('button').addEventListener('click', () => pressed.push('activated'));
+  await run({ tool: 'press', id: (await find('Choose cabin class')).id, key: 'Enter' });
+  await run({ tool: 'click', id: (await find('Nonstop')).id });
+  out.checked = (await find('Nonstop')).checked;
+  widgets.remove();
+  out.pressed = pressed;
+
+  const modal = add(`<div role="dialog" aria-modal="true" style="position:fixed;inset:0;background:#fff"><button>Close</button></div>`);
+  const behind = await read();
+  out.modal = [behind.modal, behind.elements[0].label, behind.elements.slice(1).every(e => e.covered)];
+  modal.remove();
+
+  add('<p style="position:absolute;top:350vh">Far below</p>');
+  out.far = [(await read()).text.includes('Far below'), (await read('full')).text.includes('Far below'), (await read('forms')).text];
+  out.scroll = await run({ tool: 'scroll', direction: 'down' });
+  return out;
 }
 
 test('filtered snapshot, approvals, stale handles, verified edits and clicks', {
@@ -124,7 +136,7 @@ test('filtered snapshot, approvals, stale handles, verified edits and clicks', {
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const file = join(dir, 'fixture.html');
   writeFileSync(join(dir, 'tools.js'), bundle[0].output[0].code);
-  writeFileSync(file, `<!doctype html><body style="height:200vh">
+  writeFileSync(file, `<!doctype html><body style="height:500vh">
     <h1>Public</h1><label>Query<input value="secret value"></label>
     <button type="button">Show more</button><button type="button">Buy now</button>
     <form><button>Search</button></form>
@@ -138,18 +150,24 @@ test('filtered snapshot, approvals, stale handles, verified edits and clicks', {
       .catch(error => document.body.textContent = error.stack);
     </script>`);
   const html = execFileSync(process.env.CHROMIUM_BIN, [
-    '--headless', '--no-sandbox', `--user-data-dir=${dir}/profile`, '--dump-dom', `file://${file}`,
+    '--headless', '--no-sandbox', '--virtual-time-budget=60000', `--user-data-dir=${dir}/profile`, '--dump-dom', pathToFileURL(file).href,
   ], { encoding: 'utf8', timeout: 20000 });
   const result = JSON.parse(html.match(/<body[^>]*>([\s\S]*)<\/body>/)[1]);
-  const [{ id: first }, { id: second }] = result.snapshot.elements;
   assert.deepEqual(result, {
-    snapshot: { text: 'Public', uploads: ['Résumé (local test only)'], elements: [
-      { id: first, role: 'textbox', label: 'Query', filled: true }, { id: second, role: 'button', label: 'Show more' },
-    ] },
-    description: { label: 'Query' }, preserved: 'user edit', typed: { verified: true },
-    edits: 1, clicks: 1, clicked: { dispatched: true }, scroll: { scrolled: true },
-    modes: ['', ['select','textbox'], true, 'West', '', 'Below viewport Public', 0, true],
-    rejected: true, rotated: true, guarded: true, remount: [true, 'Mumbai', true],
-    controls: ['Choose cabin class', 'Price alerts', 'View schedule', 'Order'], pressed: ['activated'], refused: true,
+    text: 'Public', uploads: ['Résumé (local test only)'],
+    elements: [{ role: 'textbox', label: 'Query', filled: true }, { role: 'button', label: 'Show more' },
+      { role: 'button', label: 'Buy now' }, { role: 'button', label: 'Search' },
+      { role: 'textbox', label: 'Text editor', filled: true }],
+    description: { label: 'Query', role: 'textbox', risk: 'none', paymentPage: false, submitRisk: 'commit' },
+    userEdit: ['value', 'user edit'], stableId: true, typed: { verified: true }, replay: 'expired-id', ownEdit: 'new',
+    riskChanged: 'identity', clicked: { dispatched: true }, clicks: 1, replaced: 'removed',
+    selected: [{ verified: true }, 'West'], optionChanged: 'value',
+    searchRisk: 'none', postRisk: 'commit',
+    moved: { verified: true, movedToFocusedField: true }, movedValue: ['', 'Kolkata'],
+    late: [{ verified: true, movedToFocusedField: true }, '2 January 2027'],
+    controls: [['Choose cabin class', 'button', false], ['Price alerts', 'button', false], ['View schedule', 'button', false],
+      ['Nonstop', 'checkbox', false], ['Pay now', 'button', true], ['In shadow', 'button', false]],
+    loading: [true, true], checked: true, pressed: ['kolkata', 'activated'], modal: [true, 'Close', true],
+    far: [false, true, ''], scroll: { scrolled: true },
   });
 });

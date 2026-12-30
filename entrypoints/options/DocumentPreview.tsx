@@ -79,7 +79,7 @@ export function DocumentPreview({ selection: { file, handle }, remaining, onFini
   }
 
   return (
-    <fieldset className="min-w-0 space-y-2 rounded-md border border-slate-300 p-3 text-sm" disabled={saving}>
+    <fieldset className="min-w-0 space-y-2 text-sm" disabled={saving}>
       <legend className="px-1 font-semibold">Preview {remaining > 1 && `(${remaining} pending)`}</legend>
       <p className="wrap-anywhere"><bdi className="font-semibold">{file.name}</bdi><br />{fileDetails(file)}</p>
       {image && <img src={image} className="max-h-48 max-w-full" alt={`Preview of ${file.name}`} />}
@@ -101,7 +101,7 @@ export function DocumentPreview({ selection: { file, handle }, remaining, onFini
           <p>{handle ? 'OpenTabs will save a file link. Your browser may ask for access again.'
             : 'No file link is available. Reselect the original to verify it later.'}</p>
           <label className="grid gap-1">Local location note (optional)
-            <input className="min-w-0 rounded-md border p-2" value={location}
+            <input className="min-w-0" value={location}
               placeholder="e.g. Documents / Travel" onChange={(event) => setLocation(event.currentTarget.value)} />
           </label>
         </div>}
@@ -111,7 +111,7 @@ export function DocumentPreview({ selection: { file, handle }, remaining, onFini
               setMode('text');
               if (!text) void readText();
             }} /> Extracted text only</label>
-          {mode === 'copy' && <label className="border-t border-slate-300 pt-2">
+          {mode === 'copy' && <label className="pt-2">
             <input type="checkbox" checked={!!text || reading}
               onChange={(event) => event.currentTarget.checked ? void readText() : setText('')} />
             {' '}Extract and keep text for search
@@ -120,13 +120,13 @@ export function DocumentPreview({ selection: { file, handle }, remaining, onFini
             <button className="justify-self-start underline" onClick={() => void readText()}>Retry extraction</button>}
           {reading && <p role="status">Extracting text locally…</p>}
           {text && <label className="grid gap-1">Text to save
-            <textarea readOnly rows={6} className="min-w-0 rounded-md border p-2" value={text} />
+            <textarea readOnly rows={6} className="min-w-0" value={text} />
           </label>}
         </>}
       </fieldset>}
       {error && <p role="alert" className="wrap-anywhere">{error}</p>}
       <div className="flex flex-wrap items-center gap-4">
-        {valid && <button className="rounded-md bg-slate-900 px-3 py-2 text-white disabled:opacity-50"
+        {valid && <button className="primary"
           disabled={!mode || reading || (mode === 'text' && !text)} onClick={() => void save()}>
           {saving ? 'Saving…' : 'Save document'}
         </button>}

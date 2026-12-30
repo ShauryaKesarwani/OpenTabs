@@ -5,7 +5,6 @@ import { getDocumentFile, verifyReselection, type DocumentInfo } from '../../src
 
 const [, tab, ticket, documentId] = location.hash.split('/');
 const target = { frameId: 0, ...(documentId ? { documentId } : {}) };
-const button = 'rounded-md border px-3 py-1.5 disabled:opacity-50';
 
 export function Attachment({ items }: { items: DocumentInfo[] }) {
   const [destination, setDestination] = useState<{ origin: string; labels: string[] }>();
@@ -51,16 +50,16 @@ export function Attachment({ items }: { items: DocumentInfo[] }) {
   }
 
   if (!destination || done) return status ? <p role="status">{status}</p> : null;
-  return <fieldset disabled={busy} className="grid gap-2 rounded-lg border p-3 text-sm">
+  return <fieldset disabled={busy} className="grid gap-2 text-sm">
     <legend className="px-1 font-semibold">Attach to {destination.origin}</legend>
     <p>This site can read or upload the file immediately. Choose the exact file and destination field.</p>
     <label>Field
-      <select className="block w-full border p-1" value={field} onChange={(event) => setField(Number(event.target.value))}>
+      <select value={field} onChange={(event) => setField(Number(event.target.value))}>
         {destination.labels.map((label, index) => <option key={index} value={index}>{index + 1}. {label}</option>)}
       </select>
     </label>
     <label>Saved file
-      <select className="block w-full border p-1" value={chosen} onChange={(event) => {
+      <select value={chosen} onChange={(event) => {
         setChosen(event.target.value);
         setReselected(undefined);
       }}>
@@ -74,7 +73,7 @@ export function Attachment({ items }: { items: DocumentInfo[] }) {
       <input key={chosen} type="file" onChange={(event) => setReselected(event.target.files?.[0])} />
     </label>}
     <div className="flex flex-wrap gap-2">
-      <button type="button" className={button} disabled={!selected || (selected.mode === 'reference' && !selected.linked && !reselected)}
+      <button type="button" disabled={!selected || (selected.mode === 'reference' && !selected.linked && !reselected)}
         onClick={(event) => { if (event.nativeEvent.isTrusted) void attach(); }}>Attach once</button>
     </div>
     <p role="status">{status}</p>

@@ -10,8 +10,6 @@ import {
   saveProviderSettings, speechProvider, type ProviderEndpoint, type SpeechSettings,
 } from '../../src/settings/provider';
 
-const inputClass = 'rounded-md border border-slate-400 bg-white px-2 py-1 text-slate-950';
-
 function EndpointFields({ value, onChange }: {
   value: ProviderEndpoint;
   onChange: (endpoint: ProviderEndpoint) => void;
@@ -19,13 +17,13 @@ function EndpointFields({ value, onChange }: {
   return <>
     <label className="grid gap-1">
       API base URL
-      <input className={inputClass} type="url" required value={value.baseUrl} maxLength={2048}
+      <input type="url" required value={value.baseUrl} maxLength={2048}
         autoComplete="off" spellCheck={false} placeholder={providerDefaults.baseUrl}
         onChange={(event) => onChange({ baseUrl: event.target.value, apiKey: '' })} />
     </label>
     <label className="grid gap-1">
       API key
-      <input className={inputClass} type="password" value={value.apiKey} maxLength={4096}
+      <input type="password" value={value.apiKey} maxLength={4096}
         autoComplete="off" onChange={(event) => onChange({ baseUrl: value.baseUrl, apiKey: event.target.value })} />
     </label>
   </>;
@@ -92,12 +90,12 @@ export function ProviderSettingsForm() {
   }
 
   return (
-    <section className="space-y-3 border-t border-slate-300 pt-4" aria-labelledby="provider-heading">
-      <h2 id="provider-heading" className="text-xl font-semibold">Providers</h2>
+    <section className="space-y-3" aria-labelledby="provider-heading">
+      <h2 id="provider-heading">Providers</h2>
       <p>Choose a service for chat, then set up voice if you need it.</p>
       <form onSubmit={(event) => { event.preventDefault(); void save(); }}>
         <fieldset disabled={disabled} className="grid gap-4">
-          <fieldset className="grid gap-2 rounded-md border border-slate-300 p-3">
+          <fieldset className="grid gap-2">
             <legend className="px-1 font-semibold">Chat provider</legend>
             <ChatPresets url={values.baseUrl} choose={preset => {
               setLimit('');
@@ -112,22 +110,24 @@ export function ProviderSettingsForm() {
             <ProviderModelField endpoint={values} model={values.model} label="Chat model ID" required
               metadata={chatMetadata} onCatalog={setCatalog}
               onChange={(model) => { setLimit(''); setValues((previous) => ({ ...previous, model })); }} />
+            <details><summary>Advanced</summary>
             <label className="grid gap-1">Context window (tokens)
               <input type="number" min={1} max={100000000} value={limit}
                 placeholder={String(contextWindow(values.baseUrl, chatMetadata ?? { id: values.model }) ?? 'Auto · enter a limit if unknown')}
                 onChange={event => setLimit(event.target.value)} />
             </label>
+            </details>
           </fieldset>
           {(['stt', 'tts'] as const).map((kind) => {
             const speech = values[kind];
             function update(next: SpeechSettings) {
               setValues((previous) => ({ ...previous, [kind]: next }));
             }
-            return <fieldset id={kind} key={kind} className="grid gap-2 rounded-md border border-slate-300 p-3">
-              <legend className="px-1 font-semibold">{kind === 'stt' ? 'Speech to text (STT)' : 'Text to speech (TTS)'}</legend>
+            return <fieldset id={kind} key={kind} className="grid gap-2">
+              <legend className="px-1 font-semibold">{kind === 'stt' ? 'Voice input' : 'Read aloud'}</legend>
               <div className="flex flex-wrap gap-2">
                 {speechPresets.map(preset => <button key={preset.name} type="button"
-                  className="rounded border border-slate-400 px-2 py-1 text-sm"
+                  aria-pressed={speechProvider(values, kind).baseUrl.replace(/\/+$/, '') === preset.baseUrl}
                   onClick={() => update({ model: preset[kind],
                     separateEndpoint: values.baseUrl.replace(/\/+$/, '') === preset.baseUrl ? null
                       : speech.separateEndpoint?.baseUrl === preset.baseUrl ? speech.separateEndpoint
@@ -150,7 +150,7 @@ export function ProviderSettingsForm() {
           })}
           <p className="text-sm">Model lists are supplied by the endpoint and may include models for other capabilities. You can type any model ID. API keys are stored in this browser profile without extra encryption.</p>
           <div className="save-row">
-            <button type="submit" className="rounded-md bg-slate-900 px-3 py-2 text-white disabled:opacity-50">Save providers</button>
+            <button type="submit" className="primary">Save providers</button>
             <p role="status">{status}</p>
           </div>
         </fieldset>

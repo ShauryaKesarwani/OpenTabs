@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { browser } from 'wxt/browser';
+import { ImportPreferences } from './ImportPreferences';
 import { listMemories, memoryLimit, updateMemory, type Memory } from '../../src/memory';
 
 function MemoryRow({ record, refresh }: { record: Memory; refresh: () => Promise<Memory[]> }) {
@@ -21,10 +22,10 @@ function MemoryRow({ record, refresh }: { record: Memory; refresh: () => Promise
   }
 
   return (
-    <li className="border-t border-slate-300 py-3">
+    <li className="memory">
       <fieldset disabled={busy} className="grid gap-2">
         <legend className="mb-1 text-sm">
-          {record.source === 'learned' ? `Learned preference · ${record.evidenceCount} of 4 turns` : 'Saved from chat'} · {new Date(record.createdAt).toLocaleString()}
+          {record.source === 'learned' ? `Learned preference · ${record.evidenceCount} of 4 turns` : record.source === 'imported' ? 'Imported' : 'Saved from chat'} · {new Date(record.createdAt).toLocaleString()}
           {record.revision > 1 && ` · Updated ${new Date(record.updatedAt).toLocaleString()}`}
         </legend>
         {draft === null ? <>
@@ -32,7 +33,7 @@ function MemoryRow({ record, refresh }: { record: Memory; refresh: () => Promise
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={shared}
               onChange={(event) => void save({ text: record.text, share: event.currentTarget.checked })} />
-            Share with the chat provider when relevant
+            Use in chats (sent to your chat provider)
           </label>
           <div className="flex gap-4 text-sm underline-offset-4">
             <button className="underline" onClick={() => setDraft(record.text)}>Edit</button>
@@ -41,7 +42,7 @@ function MemoryRow({ record, refresh }: { record: Memory; refresh: () => Promise
             }}>Delete</button>
           </div>
         </> : <>
-          <textarea className="rounded-md border p-2" aria-label="Memory text" value={draft}
+          <textarea aria-label="Memory text" value={draft}
             maxLength={memoryLimit} onChange={(event) => setDraft(event.currentTarget.value)} />
           {shared && <p className="text-sm">Editing turns off sharing until you enable it again.</p>}
           <div className="flex gap-4 text-sm">
@@ -90,9 +91,9 @@ export function MemorySettings() {
   }
 
   return (
-    <section className="mt-6 space-y-3 border-t border-slate-300 pt-4" aria-labelledby="memory-heading">
+    <section className="space-y-3" aria-labelledby="memory-heading">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="memory-heading" className="text-xl font-semibold">Memories</h2>
+        <h2 id="memory-heading">Memories</h2>
         {records.length > 0 && <button className="text-sm underline" onClick={() => void download()}>
           Export all as JSON
         </button>}
@@ -105,8 +106,8 @@ export function MemorySettings() {
               .then(() => setLearning(enabled), () => setStatus('Could not change learning settings.'));
           }} /> Learn preferences from chat
       </label>
-      <p className="text-sm">Every four turns, look locally for explicit preferences or repeated choices about reply style, units, travel and themes. Private chats are excluded. Review learned notes here before sharing.</p>
-      <p className="text-sm">Use /remember for other facts. Sharing is off by default for each memory.</p>
+      <p>OpenTabs notices preferences such as reply style, units and travel choices. This happens on your device, never in private windows. Learned notes stay unused until you turn on “Use in chats” for them. Save anything else with /remember.</p>
+      <ImportPreferences onSaved={() => void refresh().catch(() => {})} />
       {status && <p role="status">{status}</p>}
       <ul>{records.map((record) => <MemoryRow key={`${record.id}:${record.revision}`} record={record}
         refresh={refresh} />)}</ul>

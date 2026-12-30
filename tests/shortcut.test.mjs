@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { installShortcut } from '../src/ui/shortcut.ts';
+import { defaultShortcut, matchesShortcut, readShortcut, shortcutFrom, shortcutLabel } from '../src/settings/shortcut.ts';
 
 test('only a continuous, trusted right Ctrl hold opens once, even after reinjection', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
@@ -51,4 +52,21 @@ test('only a continuous, trusted right Ctrl hold opens once, even after reinject
   remove();
   t.mock.timers.tick(500);
   assert.equal(open.mock.callCount(), 1);
+});
+
+test('a changed shortcut is validated and matches exactly', () => {
+  const press = (code, keys = {}) => ({ code, ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, ...keys });
+  const combo = shortcutFrom(press('KeyK', { altKey: true, shiftKey: true }));
+  assert.equal(shortcutLabel(combo), 'Alt + Shift + K');
+  assert.ok(matchesShortcut(combo, press('KeyK', { altKey: true, shiftKey: true })));
+  assert.ok(!matchesShortcut(combo, press('KeyK', { altKey: true })));
+  assert.ok(!matchesShortcut(combo, press('KeyK', { altKey: true, shiftKey: true, ctrlKey: true })));
+  // Plain letters would break typing on every page.
+  assert.equal(shortcutFrom(press('KeyK')), undefined);
+  assert.equal(shortcutFrom(press('KeyK', { shiftKey: true })), undefined);
+  const hold = shortcutFrom(press('AltRight', { altKey: true }));
+  assert.equal(shortcutLabel(hold), 'Hold right Alt');
+  assert.ok(matchesShortcut(hold, press('AltRight', { altKey: true })));
+  assert.deepEqual(readShortcut(combo), combo);
+  for (const bad of [undefined, 'x', { code: 'KeyA' }, { code: 7 }]) assert.deepEqual(readShortcut(bad), defaultShortcut);
 });

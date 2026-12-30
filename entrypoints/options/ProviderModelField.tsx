@@ -5,7 +5,6 @@ import { ModelBadges, optionLabel } from '../../src/ui/ModelBadges';
 import { google } from '../../src/providers/speech-presets';
 import { normalizeBaseUrl, providerPermission, type ProviderEndpoint } from '../../src/settings/provider';
 
-const buttonClass = 'rounded-md border border-slate-400 px-2 py-1 text-sm disabled:opacity-50';
 
 export function ProviderModelField({ endpoint, model, label, required, metadata, onCatalog, onChange }: {
   endpoint: ProviderEndpoint;
@@ -60,18 +59,16 @@ export function ProviderModelField({ endpoint, model, label, required, metadata,
     <label className="grid gap-1">
       {label}
       <input type="text" value={model} required={required} maxLength={200} autoComplete="off" spellCheck={false}
-        className="rounded-md border border-slate-400 bg-white px-2 py-1 text-slate-950"
         onChange={(event) => onChange(event.target.value)} />
     </label>
     {model.trim() && <ModelBadges url={endpoint.baseUrl} model={selected} />}
     {endpoint.baseUrl !== google && <div className="flex flex-wrap gap-2">
-      <button type="button" className={buttonClass} disabled={pending} onClick={() => void query(true)}>Load models</button>
-      <button type="button" className={buttonClass} disabled={pending} onClick={() => void query(false)}>Check connection</button>
+      <button type="button" disabled={pending} onClick={() => void query(true)}>Load models</button>
+      <button type="button" disabled={pending} onClick={() => void query(false)}>Check connection</button>
     </div>}
     {current?.showPicker && !!current.models?.length && <label className="grid gap-1">
       Choose a discovered model
-      <select value={current.models.some(({ id }) => id === model) ? model : ''} onChange={(event) => onChange(event.target.value)}
-        className="rounded-md border border-slate-400 bg-white px-2 py-1 text-slate-950">
+      <select value={current.models.some(({ id }) => id === model) ? model : ''} onChange={(event) => onChange(event.target.value)}>
         <option value="" disabled>Select a model ID</option>
         {current.models.map((item) => <option key={item.id} value={item.id}>
           {item.id} · {optionLabel(endpoint.baseUrl, item)}

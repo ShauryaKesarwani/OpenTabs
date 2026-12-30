@@ -1,214 +1,221 @@
-import { describeTarget, pageAction } from '../protocol/page-tools.ts';
-import { inspectTarget, readContext, type Target } from './page-context.ts';
-import { pressControl } from './keyboard.ts';
-import { dispatchSearch } from './search-form.ts';
+import { describeTarget, observePage, pageAction, settlePage } from '../protocol/page-tools.ts';
+import { clickElement, enterText, focused, focusOn, pressKey, until, valueOf, type Textbox } from './input.ts';
+import { travelField } from '../agent/travel.ts';
+import { covered, hasPaymentForm, inspectTarget, loading, readContext, visible, type Target } from './page-context.ts';
 
-function waitForOptions(field: HTMLElement) {
-  const ready = () => {
-    const list = document.getElementById(field.getAttribute('aria-controls') ?? '') ?? document;
-    return [...list.querySelectorAll('[role=option]')].some(element => element.getClientRects().length);
-  };
-  if (ready()) return;
+const visibleOption = () => [...document.querySelectorAll('[role=option]')].some(e => e.getClientRects().length);
+
+// Resolve once the page stops adding content, so the next read sees the outcome of the last action.
+function quiet(ms = 220, limit = 2200) {
   return new Promise<void>(resolve => {
-    const finish = () => { observer.disconnect(); clearTimeout(timer); resolve(); };
-    const observer = new MutationObserver(() => { if (ready()) finish(); });
-    const timer = setTimeout(finish, 900);
-    observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden','aria-expanded'] });
+    const finish = () => { observer.disconnect(); clearTimeout(idle); clearTimeout(end); resolve(); };
+    let idle = setTimeout(finish, ms);
+    const observer = new MutationObserver(records => {
+      if (records.every(r => r.target instanceof Element && r.target.closest('opentabs-assistant'))) return;
+      clearTimeout(idle);
+      idle = setTimeout(finish, ms);
+    });
+    const end = setTimeout(finish, limit);
+    observer.observe(document.documentElement, { subtree: true, childList: true, characterData: true });
   });
+}
+
+// A closing dialog still looks open until its transition ends. Ignore endless animations.
+async function animations(limit = 600) {
+  const running = document.getAnimations().filter(animation => animation.playState === 'running' &&
+    Number(animation.effect?.getComputedTiming().endTime) <= 1500);
+  if (running.length) await Promise.race([Promise.allSettled(running.map(animation => animation.finished)),
+    new Promise(resolve => setTimeout(resolve, limit))]);
+}
+
+function textbox(element: Element | null) {
+  const target = element && inspectTarget(element);
+  return target?.role === 'textbox' ? target : undefined;
+}
+
+function overlayField(launcher: HTMLElement, label: string) {
+  if (visible(launcher) && !covered(launcher)) return;
+  return [...document.querySelectorAll<HTMLElement>('input')].find(e => e !== launcher && visible(e) && !covered(e) &&
+    textbox(e)?.label === label);
 }
 
 export function createPageTools(preview?: (target: HTMLElement, tool: string) => void) {
   const handles = new Map<string, Target>();
-  type Textbox = Extract<Target, { role: 'textbox' }>;
-  let typedSearch: { target: Textbox; query: string; url: string } | undefined;
-  let reviewedSearch: string | undefined;
+  // A per-document prefix stops an ID from one page matching another page's element.
+  const prefix = Math.random().toString(36).slice(2, 5);
+  const ids = new WeakMap<Element, string>();
+  let edited = new WeakSet<Element>();
+  let next = 0;
   let owner: string | undefined;
-
-  // Controlled widgets sometimes remount their input during the input event.
-  // Recover only the query provenance, never an old handle or approval.
-  function reconcileSearch() {
-    if (!typedSearch) return;
-    const { target, query, url } = typedSearch;
-    if (location.href !== url || !target.form?.isConnected) {
-      typedSearch = undefined;
-      return;
-    }
-    if (target.element.isConnected) {
-      if (target.element.value !== query) typedSearch = undefined;
-      return;
-    }
-    const replacement = target.form.elements.namedItem(target.element.name);
-    const fresh = replacement instanceof Element && inspectTarget(replacement);
-    if (fresh && fresh.role === 'textbox' && fresh.search && fresh.original === query &&
-        fresh.form === target.form && fresh.parent === target.parent && fresh.label === target.label &&
-        fresh.signature === target.signature && fresh.search.button === target.search?.button) {
-      typedSearch.target = fresh;
-    } else typedSearch = undefined;
+  let leaving = false;
+  let submitted = false;
+  const onLeave = () => { leaving = true; };
+  // Listen only around an action: a permanent listener can keep a page out of the back/forward cache.
+  function watchLeaving(on: boolean) {
+    leaving = false;
+    window.removeEventListener('beforeunload', onLeave);
+    if (on) window.addEventListener('beforeunload', onLeave);
   }
-  let url = '';
-  function discardRemoved(records: MutationRecord[]) {
-    for (const record of records) for (const removed of record.removedNodes) {
-      for (const [id, target] of handles) {
-        if (removed.contains(target.element)) handles.delete(id);
+  function idOf(element: Element) {
+    const id = ids.get(element) ?? `${prefix}${++next}`;
+    ids.set(element, id);
+    return id;
+  }
+
+  async function type(target: Target, text: string, submit: boolean) {
+    let field: Textbox = target.element;
+    const input = field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement ? field : undefined;
+    if (input && ((input.maxLength >= 0 && text.length > input.maxLength) || (input instanceof HTMLInputElement && /[\r\n]/.test(text)))) {
+      return { failed: 'Text does not fit this field.' };
+    }
+    if (input?.type === 'date') {
+      const probe = document.createElement('input');
+      probe.type = 'date';
+      probe.value = text;
+      if (!probe.value) return { failed: 'Use a valid YYYY-MM-DD date.' };
+    }
+    if (focused() !== field) {
+      clickElement(field);
+      if (!field.isConnected || focused() !== field) await until(() => !!textbox(focused()), 250);
+      // Launcher fields open an overlay whose own input takes over. Never follow focus into an excluded field.
+      const taken = focused();
+      if (taken && taken !== field && taken !== document.body) {
+        const replacement = textbox(taken);
+        if (replacement) field = replacement.element;
+        else if (field.isConnected) focusOn(field);
       }
     }
-  }
-  const observer = new MutationObserver(discardRemoved);
-
-  function invalidate() {
-    reviewedSearch = undefined;
-    observer.disconnect();
-    handles.clear();
-    window.removeEventListener('pagehide', invalidate);
-    window.removeEventListener('popstate', invalidate);
-    window.removeEventListener('hashchange', invalidate);
+    if (!field.isConnected) return { failed: 'The field was replaced. Use the current field.' };
+    enterText(field, text);
+    // Widgets may move the text to another input or complete it inline ("Mumbai" → "Mumbai, Maharashtra").
+    const wanted = text.trim().toLowerCase();
+    const original = target.original;
+    const holds = (element: Element | null) => {
+      if (!element?.isConnected) return false;
+      const value = valueOf(element).toLowerCase();
+      // Date fields rewrite "2 January 2027" as "Sat, Jan 2".
+      return value.includes(wanted) || (value !== original.toLowerCase() &&
+        value.split(/[^\p{L}\d]+/u).some(part => part && wanted.split(/[^\p{L}\d]+/u).some(word => word.startsWith(part))));
+    };
+    const holder = () => holds(field) ? field : textbox(focused()) && holds(focused()) ? focused() as HTMLElement : undefined;
+    const suggests = field.matches('[role=combobox],[aria-autocomplete],[aria-controls],[list]');
+    await new Promise(resolve => setTimeout(resolve, 60));
+    if (!submit && suggests) await until(visibleOption, 1500);
+    let current = await until(() => !!holder(), 1200) ? holder() : undefined;
+    // A date launcher may open its overlay after the text landed. Then the overlay's own field needs it.
+    if (current && (travelField(target.label) === 'date' || field.matches('[aria-haspopup]'))) {
+      let late: HTMLElement | undefined;
+      const launcher = current;
+      await until(() => !!(late = overlayField(launcher, target.label)), 450);
+      if (late && !holds(late)) {
+        field = late;
+        focusOn(field);
+        enterText(field, text);
+        current = await until(() => !!holder(), 1200) ? holder() : undefined;
+      }
+    }
+    if (!current || !holds(current)) return { failed: 'The field did not keep the text. Check the current fields.' };
+    edited.add(current);
+    const value = valueOf(current).slice(0, 80);
+    if (submit) {
+      const fresh = textbox(current);
+      if (!fresh || (fresh.submitRisk !== 'none' && target.submitRisk === 'none')) return { verified: true, submitted: false };
+      pressKey(current, 'Enter');
+    }
+    return { verified: true, ...(submit && { submitted: true }), ...(value.toLowerCase() !== wanted && { value }), ...(current !== target.element && { movedToFocusedField: true }),
+      ...(!submit && visibleOption() && { suggestions: true }) };
   }
 
   return async (request: unknown, taskId?: string): Promise<unknown> => {
-    const action = pageAction.safeParse(request).data ?? describeTarget.safeParse(request).data;
+    if (settlePage.safeParse(request).success) {
+      await quiet();
+      // Submitting a search often waits on the site's own request before the page starts to leave.
+      if (submitted && !leaving) await until(() => leaving, 700);
+      submitted = false;
+      if (leaving) {
+        // The next document answers instead. A download or mail link never leaves, so stop waiting then.
+        await until(() => !leaving, 5000);
+        watchLeaving(false);
+        return { settled: true };
+      }
+      watchLeaving(false);
+      await animations();
+      // Results often arrive after the page itself has gone quiet.
+      if (loading() && await until(() => !loading(), 6000)) await quiet();
+      return { settled: true };
+    }
+    const observing = observePage.safeParse(request).data;
+    const action = pageAction.safeParse(observing ? { tool: 'read' } : request).data ?? describeTarget.safeParse(request).data;
     if (!action) return { error: 'Invalid page request.' };
     if (taskId !== owner) {
-      invalidate();
-      typedSearch = undefined;
+      handles.clear();
+      edited = new WeakSet();
       owner = taskId;
     }
     try {
       if (action.tool === 'read') {
-        invalidate();
-        url = location.href;
-        reconcileSearch();
-        const snapshot = readContext(handles, action);
-        if (typedSearch) {
-          const field = snapshot.elements.find(item => handles.get(item.id)?.element === typedSearch?.target.element);
-          if (field && 'search' in field && field.search) Object.assign(field, { searchReady: true });
-        }
-        observer.observe(document, { subtree: true, childList: true });
-        window.addEventListener('pagehide', invalidate);
-        window.addEventListener('popstate', invalidate);
-        window.addEventListener('hashchange', invalidate);
-        return snapshot;
+        handles.clear();
+        return readContext(handles, idOf, edited, { ...action, detail: observing?.detail });
       }
       if (action.tool === 'scroll') {
-        invalidate();
         const before = scrollY;
-        window.scrollBy({ top: innerHeight * (action.direction === 'down' ? .8 : -.8), behavior: 'instant' });
-        return { scrolled: scrollY !== before };
+        const top = innerHeight * (action.direction === 'down' ? .8 : -.8);
+        window.scrollBy({ top, behavior: 'instant' });
+        if (scrollY !== before) return { scrolled: true };
+        // App layouts often scroll an inner pane, not the document.
+        const panes = [...document.querySelectorAll<HTMLElement>('main,section,div,ul')].filter(e =>
+          e.scrollHeight > e.clientHeight + 40 && e.clientHeight > innerHeight / 3 && /auto|scroll/.test(getComputedStyle(e).overflowY));
+        const pane = panes.sort((a, b) => b.clientHeight * b.clientWidth - a.clientHeight * a.clientWidth)[0];
+        const inner = pane?.scrollTop;
+        pane?.scrollBy({ top, behavior: 'instant' });
+        return { scrolled: !!pane && pane.scrollTop !== inner };
       }
 
-      // Check pending mutations synchronously, including changes since approval.
-      if (url !== location.href) invalidate();
-      discardRemoved(observer.takeRecords());
+      // Text may be live (prices, countdowns). Element, role, risk and any user edit must still match.
       const previous = handles.get(action.id);
       const current = previous?.element.isConnected && inspectTarget(previous.element);
-      if (!previous || !current || current.label !== previous.label || current.role !== previous.role ||
-          current.original !== previous.original || current.form !== previous.form ||
-          current.parent !== previous.parent || current.signature !== previous.signature) {
-        invalidate();
-        const reason = !previous ? 'expired-id' : !previous.element.isConnected ? 'removed' : !current ? 'eligibility'
-          : current.original !== previous.original ? 'value' : current.form !== previous.form ? 'form' : 'identity';
+      const editing = action.tool === 'type' || action.tool === 'select' || (action.tool === 'describe' && !!action.preview);
+      const reason = !previous ? 'expired-id' : !previous.element.isConnected ? 'removed' : !current ? 'eligibility'
+        : current.role !== previous.role || current.risk !== previous.risk || current.submitRisk !== previous.submitRisk ||
+          current.href !== previous.href ? 'identity'
+        : editing && current.original !== previous.original ? 'value' : undefined;
+      if (!previous || !current || reason) {
+        if (previous) handles.delete(action.id);
         return { stale: true, reason, error: 'Target unavailable or changed. Read the page again.' };
       }
-      if (current.role === 'textbox' && previous.role === 'textbox' &&
-          (current.search?.destination !== previous.search?.destination || current.search?.button !== previous.search?.button)) {
-        invalidate();
-        return { stale: true, reason: 'search', error: 'Search changed.' };
+      if (action.tool === 'describe') {
+        if (action.preview) preview?.(current.point, action.preview);
+        return { label: current.label, role: current.role, risk: current.risk, paymentPage: hasPaymentForm(),
+          ...(current.submitRisk && { submitRisk: current.submitRisk }), ...(current.option && { option: true }),
+          ...(current.href && { href: current.href }), ...(current.blank && { blank: true }),
+          ...(current.options && { options: previous.options }) };
       }
-      if (action.tool === 'describe' && current.role === 'textbox' && current.search &&
-          action.expectedText && current.original === action.expectedText) {
-        typedSearch = { target: current, query: action.expectedText, url };
-        return { label: current.label, matchesSearch: true };
-      }
-      if (action.tool === 'describe' && action.preview) {
-        if (action.preview === 'search' && action.reviewSearch) reviewedSearch = action.id;
-        const button = action.preview === 'search' && current.role === 'textbox' && current.search?.button;
-        preview?.(button || current.element, action.preview);
-      }
-      if (action.tool === 'describe') return { label: current.label,
-        ...(current.role === 'button' && current.option && { option: true }),
-        ...(current.role === 'textbox' && current.element.type === 'date' && { format: 'YYYY-MM-DD' }),
-        ...(current.role === 'textbox' && current.search && { searchBox: true, filled: !!current.original,
-          currentResults: location.pathname === new URL(current.search.destination).pathname &&
-            new URL(location.href).searchParams.get(current.element.name) === current.original }),
-        ...(current.role === 'textbox' && current.search && current.original.trim() &&
-          (action.reviewSearch || (typedSearch?.target.element === current.element && typedSearch.query === current.original)) && {
-          search: current.search.destination, query: current.original,
-          verifiedQuery: typedSearch?.target.element === current.element && typedSearch.query === current.original,
-        }),
-        ...(previous.role === 'select' && { options: previous.options }) };
 
-      const reviewed = reviewedSearch === action.id;
-      invalidate();
-      if (action.tool === 'press') return pressControl(current, action.key);
-      if (action.tool === 'search' && current.role === 'textbox' && previous.role === 'textbox') {
-        const search = current.search;
-        if (!search || (!reviewed && (typedSearch?.target.element !== current.element || typedSearch.query !== current.original)) ||
-            !current.original.trim() || search.destination !== previous.search?.destination ||
-            search.button !== previous.search.button) return { stale: true, reason: 'search', error: 'Search changed.' };
-        typedSearch = undefined;
-        return dispatchSearch(search);
+      // One dispatch per read. A repeated call needs a fresh observation first.
+      handles.clear();
+      watchLeaving(true);
+      submitted = action.tool === 'press' ? action.key === 'Enter' : action.tool === 'type' ? !!action.submit
+        : action.tool === 'click' && (!!current.option || current.element.matches('[type=submit],form button:not([type])'));
+      if (action.tool === 'press') return pressKey(current.element, action.key);
+      if (action.tool === 'click') {
+        clickElement(current.point);
+        return { dispatched: true };
       }
-      if (action.tool === 'select' && current.role === 'select' && previous.role === 'select') {
-        const option = previous.options.find(item => item.index === action.index);
-        if (!option || !current.options.some(item => item.index === action.index && item.label === option.label)) {
-          return { error: 'Option changed. Read the page again.' };
+      if (action.tool === 'select') {
+        const field = current.element as HTMLSelectElement;
+        const option = previous.options?.find(item => item.index === action.index);
+        if (current.role !== 'select' || !option || !current.options?.some(item => item.index === action.index && item.label === option.label)) {
+          return { failed: 'Option changed. Use a current option index.' };
         }
-        const field = current.element;
         field.selectedIndex = action.index;
         field.dispatchEvent(new Event('input', { bubbles: true }));
         field.dispatchEvent(new Event('change', { bubbles: true }));
-        return field.isConnected && field.selectedIndex === action.index && location.href === url
-          ? { verified: true } : { error: 'Could not verify selection.' };
+        return field.selectedIndex === action.index ? { verified: true } : { failed: 'The selection did not stick.' };
       }
-      if (action.tool === 'click' && current.role === 'textbox' && current.element.matches('[role=combobox],[aria-autocomplete]')) {
-        current.element.focus({ preventScroll: true });
-        const target = inspectTarget(current.element);
-        if (!target || target.role !== 'textbox' || target.label !== current.label || target.form !== current.form ||
-            target.original !== current.original || target.parent !== current.parent || location.href !== url) {
-          return { stale: true, reason: 'identity', error: 'Field changed on focus.' };
-        }
-        current.element.click();
-        return { dispatched: true, focused: document.activeElement === current.element };
-      }
-      if (action.tool === 'click' && current.role === 'button') {
-        current.element.click();
-        return { dispatched: true };
-      }
-      if (action.tool === 'type' && current.role === 'textbox') {
-        const field = current.element;
-        if ((field.maxLength >= 0 && action.text.length > field.maxLength) ||
-            (field instanceof HTMLInputElement && /[\r\n]/.test(action.text))) {
-          return { error: 'Text does not fit this field.' };
-        }
-        if (field.type === 'date') {
-          const probe = document.createElement('input');
-          probe.type = 'date';
-          probe.value = action.text;
-          if (!probe.value) return { error: 'Use a valid YYYY-MM-DD date.' };
-        }
-        const combo = !current.search && field.matches('[role=combobox],[aria-autocomplete],[aria-controls]');
-        if (combo) {
-          field.focus({ preventScroll: true });
-          const focused = inspectTarget(field);
-          if (!focused || focused.role !== 'textbox' || focused.label !== current.label ||
-              focused.form !== current.form || field.value !== current.original || location.href !== url) {
-            return { stale: true, reason: 'identity', error: 'Field changed on focus.' };
-          }
-        }
-        // Use the native setter so controlled inputs see the change through their input handler.
-        const prototype = field instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
-        Object.getOwnPropertyDescriptor(prototype, 'value')!.set!.call(field, action.text);
-        field.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true, inputType: 'insertReplacementText', data: action.text }));
-        if (field.type === 'date') field.dispatchEvent(new Event('change', { bubbles: true }));
-        if (combo) await waitForOptions(field);
-        typedSearch = current.search ? { target: current, query: action.text, url } : undefined;
-        reconcileSearch();
-        return typedSearch || (field.isConnected && location.href === url && field.value === action.text)
-          ? { verified: true, ...(combo && { combo: true }), ...(current.search && { searchReady: true }) }
-          : { error: 'Could not verify the edit. Read the page again.' };
-      }
-      return { error: 'Wrong action for this target.' };
+      if (current.role !== 'textbox') return { failed: 'Only textboxes accept text.' };
+      return await type(current, action.text, !!action.submit);
     } catch {
-      invalidate();
+      handles.clear();
       return { error: 'Could not verify the page operation. Read the page again.' };
     }
   };

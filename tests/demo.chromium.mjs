@@ -53,12 +53,23 @@ try {
   async function click(label) {
     // The bottom-anchored panel moves when the saved provider finishes loading.
     if (label === 'Fill demo form') await until(async () => !await overlay('[role=status]', 'Loading settings…'));
-    const point = await until(() => overlay('button', label));
+    let last;
+    const point = await until(async () => {
+      const next = await overlay('button', label);
+      const still = next && last && next.x === last.x && next.y === last.y;
+      last = next;
+      return still && next;
+    });
     await page.mouse.click(point.x, point.y);
+  }
+  // The panel restores itself after a reload unless it was closed.
+  async function openPanel() {
+    await page.waitForTimeout(400);
+    if (!await overlay('button', 'Fill demo form')) await click('Open OpenTabs panel');
   }
   async function start() {
     await page.goto(fixture, { waitUntil: 'networkidle' });
-    await click('Open OpenTabs panel');
+    await openPanel();
     await click('Fill demo form');
     await until(() => overlay('.demo-cursor'));
     assert.equal(await name.inputValue(), '');
@@ -107,7 +118,7 @@ try {
   assert.equal(await email.inputValue(), 'alex@example.test');
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.reload({ waitUntil: 'networkidle' });
-  await click('Open OpenTabs panel');
+  await openPanel();
   await click('Fill demo form');
   await until(() => overlay('[role=status]', 'Both demo fields filled and verified.'));
   assert.equal(await overlay('.demo-cursor'), undefined);

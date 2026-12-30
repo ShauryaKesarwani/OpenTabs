@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<title>Fixture flights</title>
+<style>body{font:16px sans-serif;margin:20px}[hidden]{display:none}[role=gridcell]{display:inline-block;padding:6px;cursor:pointer}</style>
+<main>
+  <input role="combobox" aria-label="Where from?" value="Mumbai"><input role="combobox" aria-label="Where to?">
+  <input aria-label="Departure"><button type="button" id="go">Search</button>
+  <div id="overlay" hidden><input role="combobox" aria-label="Where else?"><ul role="listbox"></ul></div>
+  <div id="calendar" role="dialog" hidden></div><p id="result"></p>
+</main>
+<script>
+// Reproduces the Google Flights behaviour that broke verified typing: text moves to a second, focused
+// input and is completed inline, and typed dates are rewritten.
+const [from, to, date] = document.querySelectorAll('main > input');
+const overlay = document.querySelector('#overlay');
+const other = overlay.querySelector('input');
+const list = overlay.querySelector('ul');
+to.addEventListener('input', () => {
+  const typed = to.value;
+  setTimeout(() => {
+    to.value = '';
+    overlay.hidden = false;
+    other.value = typed + ', West Bengal';
+    other.focus();
+    list.innerHTML = '';
+    for (const place of [typed + ', West Bengal', typed + ' City, Elsewhere']) {
+      const option = document.createElement('li');
+      option.setAttribute('role', 'option');
+      option.textContent = place;
+      // Many pickers commit on mousedown, before a click arrives.
+      option.addEventListener('mousedown', () => { to.value = place.split(',')[0]; overlay.hidden = true; });
+      list.append(option);
+    }
+  }, 120);
+});
+date.addEventListener('input', () => {
+  const day = new Date(date.value + ' 12:00');
+  if (Number.isNaN(+day)) return;
+  setTimeout(() => { date.value = day.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }); }, 40);
+});
+document.querySelector('#go').addEventListener('click', () => {
+  history.pushState({}, '', '/flights/search');
+  setTimeout(() => { document.querySelector('#result').textContent = `${from.value} to ${to.value}, ${date.value}: ₹7,386`; }, 150);
+});
+</script>
+</html>

@@ -58,18 +58,16 @@ function Popup() {
 
   return (
     <main>
-      <h1>OpenTabs</h1>
-      <button id="launch" type="button" onClick={() => void launchAssistant()}>Open assistant</button>
-      <div className="chats">
+      <h1><img src="/icons/blob-48.png" width="24" height="24" alt="" />OpenTabs</h1>
+      <button id="launch" className="primary" type="button" onClick={() => void launchAssistant()}>Open assistant</button>
+      <div className="row">
         <button type="button" onClick={() => void launchAssistant('new')}>New chat</button>
         <button type="button" onClick={() => void launchAssistant('history')}>History</button>
+        <button type="button" onClick={() => void browser.runtime.openOptionsPage()}>Settings</button>
       </div>
-      <button type="button" onClick={() => void browser.runtime.openOptionsPage()}>Settings</button>
-      <p role="status">{launchStatus}</p>
+      {launchStatus && <p role="status">{launchStatus}</p>}
       <Permissions />
-      <button type="button" onClick={checkBackground} disabled={status === 'checking'}>
-        Check background
-      </button>
+      <button type="button" className="text" onClick={checkBackground} disabled={status === 'checking'}>Check background</button>
       <p role="status">{statusText[status]}</p>
     </main>
   );

@@ -1,4 +1,4 @@
-import { createMemory, reviseMemory, selectMemories, type Memory } from './records.ts';
+import { createMemory, reviseMemory, selectMemories, sharedPreferences, type Memory } from './records.ts';
 import { documentExcerpts } from '../documents';
 
 export { memoryLimit, type Memory } from './records.ts';
@@ -50,9 +50,23 @@ export function listMemories(): Promise<Memory[]> {
   });
 }
 
-export async function relevantMemories(query: string): Promise<string[]> {
+export async function relevantMemories(query: string): Promise<{ preferences: string[]; memories: string[] }> {
   const [records, excerpts] = await Promise.all([listMemories(), documentExcerpts(query)]);
-  return [...selectMemories(records, query), ...excerpts];
+  const preferences = sharedPreferences(records);
+  return { preferences, memories: [...selectMemories(records, query).filter(text => !preferences.includes(text)), ...excerpts] };
+}
+
+export async function importPreferences(items: string[], share: boolean) {
+  const records = items.map(text => ({ ...createMemory(text), source: 'imported' as const, scope: share ? 'chat' as const : 'local' as const }));
+  return transact<number>('readwrite', (store, done) => {
+    const request = store.getAll();
+    request.onsuccess = () => {
+      const known = new Set((request.result as Memory[]).map(item => item.text.toLowerCase()));
+      const fresh = records.filter(record => !known.has(record.text.toLowerCase()) && known.add(record.text.toLowerCase()));
+      for (const record of fresh) store.add(record);
+      done(fresh.length);
+    };
+  });
 }
 
 // Check the displayed revision atomically so stale settings cannot restore deleted data or consent.

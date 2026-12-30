@@ -11,6 +11,8 @@ export const agentRequest = z.discriminatedUnion('type', [
       .min(1).max(16).refine((items) => items.at(-1)?.role === 'user') }),
   z.strictObject({ type: z.literal('agent-next'), ...task, turn: z.uuid(), answer: z.string().max(1000).optional() }),
   z.strictObject({ type: z.literal('agent-stop'), ...task }),
+  // A new document in the same tab picks up the task the worker is still running.
+  z.strictObject({ type: z.literal('agent-attach'), ...task }),
   z.strictObject({ type: z.literal('agent-offer'), documentKey: z.uuid(), pageUrl, ...provider }),
   z.strictObject({ type: z.literal('agent-resume'), ...task, ...provider }),
   z.strictObject({ type: z.literal('agent-discard'), ...task }),
@@ -24,11 +26,13 @@ export type Progress = {
   usage?: ContextUsage;
   turn: string;
   status: string;
+  tool?: string;
+  label?: string;
   todos: string[];
   prompt?: { kind: 'approval' | 'question' | 'attachment'; text: string; choices: string[]; destination?: string; automatic?: boolean; preview?: string;
     attachment?: { ticket: string; index: number; files: { id: string; label: string }[] } };
 };
 export type Offer = Pick<AgentStart, 'chatId' | 'messages'> & {
-  taskId: string; goal: string; expires: number; auto?: boolean; redirected?: boolean;
+  taskId: string; goal: string; expires: number; running?: boolean; redirected?: boolean;
 };
 export type AgentReply = Progress | { text: string; usage?: ContextUsage; transferred?: boolean; notice?: string } | { error: string } | { offer: Offer | null };

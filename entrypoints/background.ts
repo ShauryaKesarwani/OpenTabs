@@ -8,6 +8,8 @@ import { installPanelSession } from '../src/browser/panel-session';
 import { installSiteAccess, webAccess } from '../src/settings/site-access';
 import { installChats } from '../src/agent/chats';
 import { installReminders } from '../src/agent/reminders';
+import { installImport } from '../src/memory/import';
+import { enableLearningByDefault } from '../src/settings/preferences';
 import { openDocuments } from '../src/protocol/attachment';
 import { isAssistantRequest } from '../src/protocol/assistant';
 import { isBackgroundCheckRequest, type BackgroundCheckReply } from '../src/protocol/background-check';
@@ -28,6 +30,8 @@ export default defineBackground(() => {
   installReminders();
   installPanelSession();
   installSiteAccess();
+  installImport();
+  void enableLearningByDefault();
   browser.runtime.onInstalled.addListener(() => {
     browser.contextMenus.create({ id: settingsMenuId, title: 'OpenTabs Settings', contexts: ['action'] });
   });

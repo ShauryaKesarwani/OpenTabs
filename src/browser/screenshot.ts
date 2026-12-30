@@ -18,11 +18,19 @@ export async function previewScreen(scope: Scope, signal: AbortSignal) {
       type: 'agent-page', documentKey: scope.documentKey, url: scope.url, action: { tool: 'screen-masks' },
     }, { frameId: 0 }));
   }
-  const before = await check();
-  signal.throwIfAborted();
-  const data = await browser.tabs.captureVisibleTab(scope.windowId, { format: 'png' });
-  const after = await check();
-  if (JSON.stringify(before) !== JSON.stringify(after)) throw Error('Viewport changed');
+  let before = await check();
+  let data = '';
+  // Masks must match on both sides of the capture. The panel or page may still be moving at first.
+  for (let attempt = 0; ; attempt++) {
+    signal.throwIfAborted();
+    data = await browser.tabs.captureVisibleTab(scope.windowId, { format: 'png' });
+    const after = await check();
+    if (JSON.stringify(before) === JSON.stringify(after)) break;
+    if (attempt === 3) throw Error('Viewport changed');
+    // Browsers allow about two captures a second.
+    await new Promise(resolve => setTimeout(resolve, 550));
+    before = await check();
+  }
   const bitmap = await createImageBitmap(await (await fetch(data)).blob());
   try {
     const scale = Math.min(1, 1280 / bitmap.width, 1000 / bitmap.height);

@@ -36,6 +36,11 @@ See [PROJECT_BRIEF.md](PROJECT_BRIEF.md) for scope and acceptance checks.
 - [ ] Verify Google results, Skyscanner redirects, airport/date pickers and cold popup timing in the affected Zen profile.
 - [x] Add per-site right Ctrl hold, Enter to send and Shift+Enter for a new line.
 - [ ] Verify overlay behavior during navigation and on restricted pages.
+- [x] Refresh the panel, settings and popup with one dark theme. Shrink the character and give it eyes for idle, listening, thinking, reading, moving, typing, waiting, done and failed.
+- [x] Open with a shape-shifting voice bubble driven by the microphone. Typing or the keyboard icon turns it into the chat. Verify in Chromium with fake audio.
+- [x] Make the shortcut changeable in Settings and apply it to open tabs.
+- [ ] Tune the end-of-speech pause and noise level with a physical microphone.
+- [ ] Add a right-click menu on pages with options that depend on the target: ask about this page, explain or translate the selection, summarize a link, search for an image, fill this field, save the selection as a preference. Send only the clicked target and route every action through the same approvals.
 - [ ] Make the character draggable and customizable. Persist position, respect reduced motion and avoid covering active fields.
 - [x] Show a virtual cursor, action label and target outline for typing, clicking, selecting and searching. Recheck the element after the animation.
 - [ ] Add cursor failure states and keyboard cancellation while focus is outside the panel.
@@ -50,19 +55,25 @@ See [PROJECT_BRIEF.md](PROJECT_BRIEF.md) for scope and acceptance checks.
 - [x] Add a bounded agent loop, typed decisions, questions, todos and deterministic mock checks.
 - [x] Checkpoint task progress and stop safely on cancellation, navigation, worker restart and stale targets.
 - [x] Verify the second local page stays untouched after interrupting the demo.
-- [x] Drive routine steps in the worker. Validate model arguments and require one-time approval outside bounded search, homepage and browsing actions.
+- [x] Drive tasks in the worker across page loads, route changes and new tabs. Run ordinary steps automatically and require approval by action risk (`src/agent/policy.ts`).
+- [x] Batch tool calls, keep element-bound IDs, observe after every step and replace the 12-step limit with 60 steps and repeat detection.
+- [x] Follow overlay inputs, reformatted dates, background-window focus and loading indicators. Cover them in the DOM fixture in Chromium and Zen.
+- [x] Pause at human checks and continue once the user completes them.
+- [x] Run all 14 benchmark scenarios in Chromium and Zen 1.28b.
+- [ ] Add the Zen benchmark runner (WebDriver BiDi) to the repository.
+- [ ] Verify BookMyShow showtimes and seats, and Google Flights fares in Zen, in a normal profile. The sites declined the automated test browsers.
+- [ ] Read same-origin frames and support canvas seat maps, which need coordinate clicks.
 - [x] Add redacted console diagnostics for provider, tool, target, route and handoff failures.
 - [x] Restrict model tool targets to compatible IDs. Run literal searches locally and verify blank and prefilled `search hello` with a hidden duplicate and a visible arrow.
-- [x] Discover labeled icon buttons and comboboxes, add targeted key actions and route native Search clicks and Enter through the same executor.
-- [x] Verify replacing weather results with a shorthand flight query in Chromium and Firefox. Test reviewed follow-up submission and intercepted in-place results in Chromium.
+- [x] Discover labeled icon buttons and comboboxes, add targeted key actions and run native Search clicks and Enter through the same executor.
 - [ ] Verify a complete Google results → travel site → flight results run on a profile with access. Both live sites presented CAPTCHA challenges on the VPS.
 - [x] Open directly after cross-site setup and verify the compact listening orb, synthetic voice-to-task and SPA read in Chromium.
 - [ ] Expand hostile-page and permission-revocation tests. Verify native Firefox data grants.
 - [x] Continue approved navigation and tab switches using expiring handoffs. Preserve automatic search continuation across tracking-only redirects.
 - [x] Save incomplete requests in the background. Restore the open panel and conversation across reloads and foreground tabs. Verify Firefox history after reload and Chromium automatic continuation.
-- [x] Use reviewed native GET search forms after typing. Benchmark duplicate URL suppression, automatic arrival, reload and history on a controlled fixture.
+- [x] Submit searches with Enter through the page’s own form. Benchmark automatic arrival, reload and history on a controlled fixture.
 - [x] Reopen the panel on permitted destinations and carry bounded conversation context across same-tab navigation, new tabs and switches. Verify with a Chromium mock provider.
-- [x] Recover stale targets before dispatch with two bounded refreshes. Test remounted search inputs and changed hidden parameters in Chromium.
+- [x] Return stale targets to the model with a fresh page before dispatch.
 - [x] Retry dropped History reads, isolate malformed entries and test session history in Firefox and Chromium.
 - [ ] Confirm History on the affected profile and exercise dynamic travel widgets on live sites.
 - [x] Support multiple provider response shapes, report specific validation failures and request one corrected response before dispatch.
@@ -71,6 +82,8 @@ See [PROJECT_BRIEF.md](PROJECT_BRIEF.md) for scope and acceptance checks.
 - [x] Run a repeatable local benchmark for task completion, wrong actions, provider calls and latency (`scripts/benchmark.mjs`).
 - [ ] Benchmark live provider accuracy, cost and latency against the same fixtures before adding reasoning or hybrid routing. Compare indexed targeting with a second planning model only with separate destination consent.
 - [x] Show last-call token use and remaining context from reported usage and model limits, with labeled estimates and manual window settings.
+- [x] Shorten page observations, add page detail levels and targeted reads, and compact old steps and chat by age and model window.
+- [ ] Measure whether a model-written summary of long tasks beats the rule-based compaction.
 - [ ] Add streaming, token budgets, bounded read retries and error recovery. Exercise long tasks across browser suspension.
 - [ ] Extend destination-aware approvals to consequential tools only after controlled fixture coverage (submissions, sending, purchases, destructive actions and sensitive flows).
 - [~] Add BYOK through an OpenAI-compatible base URL. The direct adapter and settings are implemented. Verify a live provider before expanding providers.
@@ -100,17 +113,35 @@ See [PROJECT_BRIEF.md](PROJECT_BRIEF.md) for scope and acceptance checks.
 - [ ] Preview and approve fact extraction from résumés, transcripts and free text. Resolve duplicates and contradictions. Preserve links to source passages and let users keep or remove the source independently.
 - [ ] Build job and college application fixtures: map field labels to confirmed facts, cite evidence, ask about gaps, propose the correct file/version, verify changes and stop before submission. Test missing facts, malicious documents and incorrect file suggestions.
 - [ ] Add provider- and domain-specific sharing controls and a per-task context preview. Check consent again when a document, provider or task changes. Exclude credentials and avoid sending complete profiles or documents.
-- [ ] Add local preview/import for pasted summaries, custom instructions and supported ChatGPT/Claude exports. Validate structure, deduplicate, review conflicts and require confirmation. No unofficial live sync.
+- [x] Import preferences from ChatGPT or Claude: one prompt in a new tab, capture of the marked answer, local filtering, review, then save. Offer pasting as a fallback. Verify with a stand-in page.
+- [ ] Verify the import with signed-in ChatGPT and Claude accounts. Both page layouts can change.
+- [ ] Add import of custom instructions and supported ChatGPT/Claude export files, and review conflicts with saved notes. No unofficial live sync.
 - [ ] Measure retrieval relevance and indexing latency with large document sets. Add metadata filters and evaluate embeddings only if keyword retrieval falls short.
 
-## Opt-in learning while using OpenTabs
+## Learning while using OpenTabs
 
-- [x] Opt-in local learning every four turns for recognized chat preferences. Store suggestions privately and allow inspection, editing, sharing and deletion.
+- [x] Local learning, on by default since December 2026, every four turns for recognized chat preferences. Store suggestions privately and allow inspection, editing, sharing and deletion.
 - [ ] Expand correction handling and add a separate opt-in for coarse browsing preferences, site exclusions and retention limits.
 - [ ] Aggregate minimal local evidence, e.g. repeated choices of a music service. Never record arbitrary page histories, keystrokes, credentials, private windows or sensitive form contents.
 - [ ] Propose memories with evidence and confidence. Let users accept, edit, reject or suppress suggestions. Inferred information cannot authorize actions or become a confirmed application fact automatically.
 - [ ] Consolidate duplicate observations locally on a bounded schedule. Ask before sending excerpts to a model. Support inspection, correction, deletion, export, import and clearing observations, derived indexes and related suggestions.
 - [ ] Verify learning-off, excluded domains, private sessions, expiration, accidental re-learning after deletion and prompt-injection cases with controlled fixtures.
+
+## Onboarding
+
+- [ ] Guide the first run in a few short steps: connect a provider, choose voice or chat, allow site access, set the shortcut, import preferences from ChatGPT or Claude, and try one safe sample task.
+- [ ] Explain each permission right before its browser prompt. Let users skip and return to any step from Settings.
+
+## Open extension standard
+
+OpenTabs is meant to be an open base that people extend for their own browser work.
+
+- [ ] Define a versioned skill format: a readable file with a name, matching sites, instructions, inputs and allowed tools. No remote code. Show it for review before install.
+- [ ] Load, enable, disable, export and share skills from Settings. Treat their text as untrusted: a skill cannot grant permissions or skip approvals.
+- [ ] Design plugins that bundle skills and connections, with declared permissions, a version and a source. Agree on the design before building, including what store rules allow.
+- [ ] Connect to MCP servers over HTTPS as a client, with a permission per server, visible tool names, approval by risk and separate consent for page data.
+- [ ] Run approved skills in the background on a schedule or trigger, in their own tab, with a visible log, a stop control and the same approvals.
+- [ ] Publish the format, a sample skill and a contributor guide, and add contract tests for third-party additions.
 
 ## Later integrations and release
 

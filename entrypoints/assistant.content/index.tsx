@@ -9,6 +9,7 @@ import { getAssistantVisibility } from '../../src/settings/assistant-visibility'
 import { FloatingAssistant } from '../../src/ui/FloatingAssistant';
 import { createDemoFeedback } from '../../src/ui/demo-feedback';
 import { createActionFeedback } from '../../src/ui/action-feedback';
+import { watchShortcut } from '../../src/settings/watch-shortcut';
 import { installShortcut } from '../../src/ui/shortcut';
 import { createPageTools } from '../../src/browser/page-tools';
 import { handleAttachment, prepareAttachment } from '../../src/browser/attachment';
@@ -24,6 +25,7 @@ export default defineContentScript({
     let feedbackLayer: HTMLElement | undefined;
     let assistantContainer: HTMLElement | undefined;
     let openVersion = 0;
+    let restored = false;
     let view: 'new' | 'history' | undefined;
     const demo = isDemoFixture(location.href);
     const pageTools = createPageTools(createActionFeedback(() => feedbackLayer));
@@ -38,7 +40,7 @@ export default defineContentScript({
     }, feedback.clear);
 
     function render() {
-      root?.render(<FloatingAssistant openVersion={openVersion} view={view} demo={demo} />);
+      root?.render(<FloatingAssistant openVersion={openVersion} view={view} demo={demo} restored={restored} />);
     }
 
     function mount() {
@@ -75,12 +77,15 @@ export default defineContentScript({
       return mounting;
     }
 
-    function open(next?: 'new' | 'history') {
+    function open(next?: 'new' | 'history', restore = false) {
       view = next;
+      restored = restore;
       openVersion += 1;
       return mount().then(render);
     }
-    ctx.onInvalidated(installShortcut(() => void open().catch(() => {})));
+    const shortcut = watchShortcut();
+    ctx.onInvalidated(shortcut.stop);
+    ctx.onInvalidated(installShortcut(() => void open().catch(() => {}), shortcut.current));
     const onMessage: Parameters<typeof browser.runtime.onMessage.addListener>[0] = (message, sender, respond) => {
       if (sender.id !== browser.runtime.id) return;
       if (sender.url?.split('#')[0] === browser.runtime.getURL('/options.html')) {
@@ -88,14 +93,14 @@ export default defineContentScript({
         return;
       }
       if (sender.tab) return;
+      if (message?.type === 'agent-ping') {
+        respond({ documentKey, url: location.href });
+        return;
+      }
       if (message?.type === 'agent-page' && message.documentKey === documentKey) {
-        if (message.url !== location.href) {
-          respond({ error: 'route-changed' });
-          return;
-        }
         if (message.action?.tool === 'screen-masks') {
           const nodes = [...document.querySelectorAll('input,select,textarea,iframe,video,canvas,[contenteditable],[data-private],[data-sensitive],[role=textbox]'),
-            ...assistantContainer?.querySelectorAll('.chat-panel,.character') ?? []];
+            ...assistantContainer?.querySelectorAll('.chat-panel,.voice-card,.character') ?? []];
           const masks = nodes.map(node => node.getBoundingClientRect()).filter(r =>
             r.width && r.height && r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight)
             .map(r => [r.left, r.top, r.width, r.height]);
@@ -128,7 +133,7 @@ export default defineContentScript({
         return;
       }
       const next = 'view' in message && (message.view === 'new' || message.view === 'history') ? message.view : undefined;
-      void open(next).then(() => respond(true), () => respond(false));
+      void open(next, 'restore' in message && message.restore === true).then(() => respond(true), () => respond(false));
       return true;
     };
     browser.runtime.onMessage.addListener(onMessage);
