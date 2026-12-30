@@ -27,7 +27,7 @@ export function agentProvider(settings: ProviderSettings): Decide {
     if (context.observation || context.memories.length || context.preferences?.length || context.steps.length) {
       // Plain data works across providers. Replayed tool calls need provider-specific signatures.
       const sections = [
-        context.preferences?.length && `preferences\n${context.preferences.map(item => JSON.stringify(item)).join('\n')}`,
+        context.preferences?.length && `PREFERENCES\n${context.preferences.map(item => JSON.stringify(item)).join('\n')}`,
         context.memories.length && `memories\n${context.memories.map(item => JSON.stringify(item)).join('\n')}`,
         context.recentTabs && `open tabs ${JSON.stringify(context.recentTabs)}`,
         context.steps.length && `steps so far\n${compactSteps(context.steps).join('\n')}`,

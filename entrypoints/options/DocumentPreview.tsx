@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { profileFacts } from '../../src/documents/profile';
 import { saveDocument, type DocumentInfo } from '../../src/documents';
 import { extractText, validateFile } from '../../src/memory/extract';
 
@@ -20,6 +21,7 @@ interface PreviewProps {
 }
 
 export function DocumentPreview({ selection: { file, handle }, remaining, onFinish, onCancel }: PreviewProps) {
+  const [resume, setResume] = useState(false);
   const [valid, setValid] = useState(false);
   const [image, setImage] = useState('');
   const [mode, setMode] = useState<DocumentInfo['mode']>();
@@ -67,7 +69,7 @@ export function DocumentPreview({ selection: { file, handle }, remaining, onFini
     setError('');
     try {
       await saveDocument(file, {
-        mode, text: mode === 'reference' ? '' : text,
+        mode, resume: resume && !!text, text: mode === 'reference' ? '' : text,
         ...(mode === 'reference' && handle && { handle }),
         ...(mode === 'reference' && location.trim() && { location: location.trim() }),
       });
@@ -119,6 +121,12 @@ export function DocumentPreview({ selection: { file, handle }, remaining, onFini
           {mode === 'text' && !text && !reading &&
             <button className="justify-self-start underline" onClick={() => void readText()}>Retry extraction</button>}
           {reading && <p role="status">Extracting text locally…</p>}
+          {text && profileFacts(text).length > 0 && <label className="block">
+            <input type="checkbox" checked={resume} onChange={event => setResume(event.currentTarget.checked)} />
+            {' '}This is my resume. Save these reviewed USERINFO fields with the document.
+            Only matching fields and the source summary can be shared after I enable sharing.
+            <span className="block">{profileFacts(text).map(f => f.field + ' — ' + f.value).join(' · ')}</span>
+          </label>}
           {text && <label className="grid gap-1">Text to save
             <textarea readOnly rows={6} className="min-w-0" value={text} />
           </label>}

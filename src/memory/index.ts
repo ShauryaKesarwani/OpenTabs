@@ -1,5 +1,7 @@
 import { createMemory, reviseMemory, selectMemories, sharedPreferences, type Memory } from './records.ts';
-import { documentExcerpts } from '../documents';
+import { readDocuments } from '../documents/retry';
+import { profileContext, wantsProfile } from '../documents/profile';
+import { listDocuments, documentExcerpts } from '../documents';
 
 export { memoryLimit, type Memory } from './records.ts';
 
@@ -31,8 +33,10 @@ export async function remember(text: string): Promise<void> {
   await transact<void>('readwrite', (store) => store.add(record));
 }
 
-export async function learnPreference(text: string, evidenceCount: number) {
-  const record: Memory = { ...createMemory(text), source: 'learned', evidenceCount };
+export function learnNote(text: string, source: 'chat-fact' | 'learned' | 'navigation', evidenceCount?: number) {
+  const record: Memory = {
+    ...createMemory(text), category: source === 'chat-fact' ? 'USERINFO' : 'PREFERENCES', source, evidenceCount,
+  };
   return transact<boolean>('readwrite', (store, done) => {
     const request = store.getAll();
     request.onsuccess = () => {
@@ -50,14 +54,17 @@ export function listMemories(): Promise<Memory[]> {
   });
 }
 
-export async function relevantMemories(query: string): Promise<{ preferences: string[]; memories: string[] }> {
-  const [records, excerpts] = await Promise.all([listMemories(), documentExcerpts(query)]);
+export async function relevantMemories(query: string, labels: string[] = [], signal?: AbortSignal): Promise<{ preferences: string[]; memories: string[] }> {
+  const [records, excerpts, profile] = await readDocuments(() => Promise.all([
+    listMemories(), documentExcerpts(query),
+    wantsProfile(query) ? listDocuments().then(items => profileContext(items, query, labels)) : [],
+  ]), signal);
   const preferences = sharedPreferences(records);
-  return { preferences, memories: [...selectMemories(records, query).filter(text => !preferences.includes(text)), ...excerpts] };
+  return { preferences, memories: [...profile, ...selectMemories(records, query).filter(text => !preferences.includes(text)), ...excerpts] };
 }
 
 export async function importPreferences(items: string[], share: boolean) {
-  const records = items.map(text => ({ ...createMemory(text), source: 'imported' as const, scope: share ? 'chat' as const : 'local' as const }));
+  const records = items.map(text => ({ ...createMemory(text), category: 'PREFERENCES' as const, source: 'imported' as const, scope: share ? 'chat' as const : 'local' as const }));
   return transact<number>('readwrite', (store, done) => {
     const request = store.getAll();
     request.onsuccess = () => {

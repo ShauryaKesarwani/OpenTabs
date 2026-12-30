@@ -127,7 +127,7 @@ export function createPageTools(preview?: (target: { getBoundingClientRect(): DO
       ...(!submit && visibleOption() && { suggestions: true }) };
   }
 
-  return async (request: unknown, taskId?: string): Promise<unknown> => {
+  return async (request: unknown, taskId?: string, resumeField = false): Promise<unknown> => {
     if (settlePage.safeParse(request).success) {
       await quiet();
       // Submitting a search often waits on the site's own request before the page starts to leave.
@@ -203,6 +203,7 @@ export function createPageTools(preview?: (target: { getBoundingClientRect(): DO
       const reason = !previous ? 'expired-id' : !previous.element.isConnected ? 'removed' : !current ? 'eligibility'
         : current.role !== previous.role || current.risk !== previous.risk || current.submitRisk !== previous.submitRisk ||
           current.href !== previous.href ? 'identity'
+        : resumeField && current.label !== previous.label ? 'identity'
         : editing && current.original !== previous.original ? 'value' : undefined;
       if (!previous || !current || reason) {
         if (previous) handles.delete(id);
@@ -238,6 +239,22 @@ export function createPageTools(preview?: (target: { getBoundingClientRect(): DO
         return field.selectedIndex === action.index ? { verified: true } : { failed: 'The selection did not stick.' };
       }
       if (current.role !== 'textbox') return { failed: 'Only textboxes accept text.' };
+      // Resume approval is bound to this exact empty field. Never follow focus into a launcher.
+      if (resumeField) {
+        const field = current.element;
+        if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) ||
+            field.value || action.submit || (field.maxLength >= 0 && action.text.length > field.maxLength)) {
+          return { failed: 'Choose an empty native field that fits this value.' };
+        }
+        focusOn(field);
+        if (focused() !== field || inspectTarget(field)?.label !== current.label || field.value) {
+          return { failed: 'The reviewed field changed.' };
+        }
+        enterText(field, action.text);
+        if (!field.isConnected || field.value !== action.text) return { failed: 'Check the field before continuing.' };
+        edited.add(field);
+        return { verified: true };
+      }
       return await type(current, action.text, !!action.submit);
     } catch {
       handles.clear();

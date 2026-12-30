@@ -11,7 +11,10 @@ import { canShareContext, ensureAccess, hasAccess } from '../settings/browser-co
 import { browserExecutor, StaleTarget, TaskError, type Scope } from '../browser/agent-executor';
 import { AccountError } from '../providers/accounts';
 import { BudgetError } from '../providers/budget';
-import { remember, relevantMemories } from '../memory';
+import { matchesFact, resumeFill } from '../documents/profile';
+import { listDocuments } from '../documents';
+import { readDocuments, DocumentReadError } from '../documents/retry';
+import { learnNote, remember, relevantMemories } from '../memory';
 import { completedSteps, controls, localSearch, maxRepeats, nextDecision, repeats, type Context, type Decision, type Planned } from './loop';
 import { canRestart, checkpoint as save, recoverCheckpoints } from './checkpoint';
 import { matches, resumedContext, type Continuation, type Navigation } from './continuation';
@@ -203,6 +206,13 @@ async function act(task: Task, pending: Pending, answer?: string): Promise<Agent
     return { text: 'Action declined. Task stopped.' };
   }
   if (prompt && !prompt.automatic && !answer?.trim()) throw new Error('Missing answer');
+  // A queued write or an approval can outlive the document's sharing grant.
+  if (resumeFill(task.goal) && action.tool === 'type') {
+    const profiles = await readDocuments(listDocuments, task.abort.signal);
+    if (task.privateTab || !label || !matchesFact(profiles, label, action.text)) {
+      throw new TaskError('No matching shared resume fact. Review Documents and check the remaining fields.');
+    }
+  }
   await checkpoint(task, `before:${action.tool}`);
   if (pending.captcha) {
     context.observation = undefined;
@@ -224,6 +234,13 @@ async function act(task: Task, pending: Pending, answer?: string): Promise<Agent
       task.acted = Date.now();
       const target = result as { tabId?: number; url?: string; failed?: string } | undefined;
       if (typeof target?.tabId === 'number' && typeof target.url === 'string') {
+        // A page or provider opening a tab on its own is not a preference signal.
+        if (!task.privateTab && action.tool === 'navigate' && action.newTab && target.tabId !== scope.tabId &&
+            /\bin a new tab[.!]?$/i.test(task.goal) && !/\b(no|not|never|avoid|don't)\b/i.test(task.goal)) {
+          void browser.storage.local.get('learnNavigation').then(data => {
+            if (data.learnNavigation === true) return learnNote('Prefer opening links in new tabs.', 'navigation');
+          }).catch(() => {});
+        }
         if ((action.tool === 'navigate' || action.tool === 'switch_tab') && (answer === 'Allow & pause' || task.privateTab)) {
           return await pause(task, action, id, { tabId: target.tabId, url: target.url });
         }
@@ -247,6 +264,9 @@ async function act(task: Task, pending: Pending, answer?: string): Promise<Agent
       }
       // The picture shows the page as it was.
       if (!['ask','todos','tabs','read','read_pages'].includes(action.tool)) context.screenshot = undefined;
+      if (target?.failed && resumeFill(task.goal) && action.tool === 'type') {
+        throw new TaskError('Could not verify the reviewed resume field. Check it before trying again.');
+      }
       if (target?.failed) task.queue = [];
     }
     task.failures = result && typeof result === 'object' && 'failed' in result ? task.failures + 1 : 0;
@@ -265,7 +285,9 @@ async function act(task: Task, pending: Pending, answer?: string): Promise<Agent
     task.busy = false;
   }
   if (task.failures >= maxFailures) throw new TaskError('Several steps in a row did not work on this page. Check it before continuing.');
-  context.steps.push({ action, id, label, result });
+  // A later request must not replay personal values from a revoked document via step history.
+  const recorded = resumeFill(task.goal) && action.tool === 'type' ? { ...action, text: '[reviewed field]' } : action;
+  context.steps.push({ action: recorded, id, label, result });
   if (action.tool === 'todos') task.todos = action.items;
   if (action.tool === 'ask' && answer) {
     start.messages = [...start.messages.slice(-13), { role: 'assistant', content: action.question }, { role: 'user', content: answer }];
@@ -376,8 +398,9 @@ async function plan(task: Task): Promise<AgentReply | Pending> {
     if (decision) trace('step.local', { tab: scope.tabId, tool: 'action' in decision ? decision.action.tool : undefined });
     else {
       const first = !context.steps.length;
+      const labels = suspicious ? [] : controls(context).filter(e => !e.filled && e.role === 'textbox').map(e => e.label);
       const [known, tabs, instructions, skills] = await Promise.all([
-        task.privateTab ? { preferences: [], memories: [] } : relevantMemories(task.goal),
+        task.privateTab ? { preferences: [], memories: [] } : relevantMemories(task.goal, labels, signal),
         start.browserMode && !task.privateTab && first ? executorFor(task).recentTabs() : undefined,
         getInstructions(), getSkills(),
       ]);
@@ -407,6 +430,16 @@ async function plan(task: Task): Promise<AgentReply | Pending> {
     }
     const { action, id } = decision;
     const label = decision.label ?? ('id' in action ? controls(context).find(e => e.id === action.id)?.label : undefined);
+    if (resumeFill(task.goal)) {
+      if (action.tool === 'type') {
+        if (action.submit || !label || !context.memories.some(item =>
+            item.toLowerCase() === `${label.replace(/[ *:]+$/, '')}: ${action.text}`.toLowerCase())) {
+          throw new TaskError(`Missing or conflicting resume evidence for ${label ?? 'this field'}. Left it unchanged.`);
+        }
+      } else if (!['read', 'scroll', 'wait', 'ask', 'todos', 'attach'].includes(action.tool)) {
+        throw new TaskError('Resume fill supports labeled text fields and reviewed attachments. Check remaining fields by hand.');
+      }
+    }
     const planned = { action, id, label };
     const again = action.tool === 'scroll' || action.tool === 'screenshot' || (action.tool === 'press' && !action.id) ? 0 : repeats(context, planned);
     if (again >= maxRepeats * 2) throw new TaskError('The same action keeps having no effect here. Check the page before continuing.');
@@ -494,7 +527,7 @@ async function run(task: Task, pending?: Pending, answer?: string) {
       answer = undefined;
     }
   } catch (error) {
-    const known = error instanceof TaskError || error instanceof BudgetError || error instanceof AccountError;
+    const known = error instanceof TaskError || error instanceof DocumentReadError || error instanceof BudgetError || error instanceof AccountError;
     trace('task.failed', { tab: task.scope.tabId, tool: pending?.action.tool, reason: task.abort.signal.aborted ? 'interrupted'
       : known ? 'page-operation' : error instanceof SyntaxError ? 'invalid-json' : 'unexpected-response' });
     await cancel(task, 'interrupted');
@@ -504,7 +537,7 @@ async function run(task: Task, pending?: Pending, answer?: string) {
   if (!task.privateTab && 'text' in reply && !reply.transferred) {
     const saved = await recordChat(task.start, task.scope.tabId, reply.text).catch(() => undefined);
     if (!saved) reply.notice = 'Could not save the reply in History.';
-    else if ('learned' in saved && saved.learned) reply.notice = 'New local preferences to review in Settings → Memories.';
+    else if ('learned' in saved && saved.learned) reply.notice = 'New local memories to review in Settings → Memories.';
   }
   deliver(task, reply);
   if (!task.privateTab && 'text' in reply && !reply.transferred) void nameChat(task.start, reply.text, task.scope.tabId).catch(() => {});

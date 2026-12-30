@@ -1,9 +1,10 @@
 export const memoryLimit = 500;
 
 export interface Memory {
+  category?: 'USERINFO' | 'PREFERENCES';
   id: string;
   text: string;
-  source: 'user-command' | 'learned' | 'imported';
+  source: 'user-command' | 'learned' | 'imported' | 'chat-fact' | 'navigation';
   evidenceCount?: number;
   createdAt: number;
   updatedAt: number;
@@ -21,7 +22,7 @@ function normalize(text: string) {
 export function createMemory(text: string): Memory {
   const now = Date.now();
   return {
-    id: crypto.randomUUID(), text: normalize(text), source: 'user-command',
+    category: 'USERINFO', id: crypto.randomUUID(), text: normalize(text), source: 'user-command',
     createdAt: now, updatedAt: now, scope: 'local', revision: 1,
   };
 }
@@ -44,7 +45,7 @@ export function selectMemories(records: Memory[], query: string): string[] {
   const terms = keywords(query);
   if (!terms.size) return [];
   return records
-    .filter((record) => record.scope === 'chat' && (record.source === 'user-command' || record.source === 'learned')
+    .filter((record) => record.scope === 'chat' && (record.source === 'user-command' || record.source === 'chat-fact' || record.source === 'learned')
       && typeof record.text === 'string' && record.text.length <= memoryLimit)
     .map((record) => ({
       record, score: [...keywords(record.text)].filter((word) => terms.has(word)).length,
@@ -57,7 +58,16 @@ export function selectMemories(records: Memory[], query: string): string[] {
 
 // Short habits apply to every request, so they need no keyword match. Only records the user chose to share.
 export function sharedPreferences(records: Memory[]): string[] {
-  return records.filter(record => record.scope === 'chat' && (record.source === 'imported' || record.source === 'learned') &&
+  return records.filter(record => record.scope === 'chat' && (record.source === 'imported' || record.source === 'learned' || record.source === 'navigation') &&
     typeof record.text === 'string' && record.text.length <= 200)
     .sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 25).map(record => record.text);
+}
+
+// Accept a single first-person declaration from the user's chat turn only.
+// This is a local suggestion until the user reviews and explicitly shares it.
+export function statedFact(message: string) {
+  const match = /^My (university|major|employer|industry|job title) is ([\p{L}][\p{L} '&-]{1,70})\.?$/iu.exec(message.trim());
+  if (!match || /\b(password|secret|token|ignore|not|never|unknown|private)\b/i.test(message)) return;
+  const field = match[1]!.toLowerCase();
+  return field[0]!.toUpperCase() + field.slice(1) + ': ' + match[2]!.trim();
 }

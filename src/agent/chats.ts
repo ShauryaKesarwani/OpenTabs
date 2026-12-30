@@ -4,7 +4,8 @@ import { z } from '../protocol/schema';
 import { maxMessageLength, maxMessages } from '../protocol/assistant';
 import { getProviderSettings } from '../settings/provider';
 import { candidates, signals } from '../memory/preferences';
-import { learnPreference } from '../memory';
+import { statedFact } from '../memory/records';
+import { learnNote } from '../memory';
 import { localTitle, modelTitle } from './titles';
 
 const chat = z.strictObject({
@@ -89,15 +90,20 @@ async function update(data: Change, tabId: number) {
   let learned = 0;
   if (typeof change !== 'string') {
     const previous = stored.find(item => item.scope === scope && item.id === id);
-    const { learningEpoch } = await browser.storage.local.get('learningEpoch');
+    const { learningEpoch, learnFacts } = await browser.storage.local.get(['learningEpoch', 'learnFacts']);
     const epoch = typeof learningEpoch === 'string' ? learningEpoch : undefined;
     const cues = epoch && previous?.epoch === epoch ? previous?.cues ?? [] : [];
     const input = change.messages.at(-2);
-    if (change.messages.at(-1)?.role === 'assistant' && epoch && input?.role === 'user') {
+    const completed = change.messages.at(-1)?.role === 'assistant' && input?.role === 'user';
+    if (completed && learnFacts === true) {
+      const fact = statedFact(input.content);
+      if (fact && await learnNote(fact, 'chat-fact')) learned++;
+    }
+    if (completed && epoch) {
       cues.push(signals(input.content));
       if (cues.length === 4) {
         for (const { note, count } of candidates(cues)) {
-          if (await learnPreference(note, count)) learned++;
+          if (await learnNote(note, 'learned', count)) learned++;
         }
         cues.length = 0;
       }
