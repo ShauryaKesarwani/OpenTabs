@@ -10,6 +10,7 @@ export type Continuation = Provider & Offer & {
   windowId: number;
   url: string;
   deadline: number;
+  reservedTokens?: number;
   previousTools: string[];
   action: Navigation;
   id: string;
@@ -26,7 +27,7 @@ export function matches(item: Continuation, scope: Scope, provider: Provider, no
 export function resumedContext(item: Continuation): Context {
   return {
     browserMode: true, memories: [], messages: item.messages,
-    previousTools: item.previousTools,
+    previousTools: item.previousTools, reservedTokens: item.reservedTokens,
     steps: [{ action: item.action, id: item.id, result: {
       arrived: true, resumedByUser: true, redirected: !!item.redirected, previouslyExecutedTools: item.previousTools,
     } }],

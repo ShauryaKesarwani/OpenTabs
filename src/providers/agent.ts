@@ -5,6 +5,9 @@ import { providerPermission, type ProviderSettings } from '../settings/provider'
 import { availableFunctions } from '../agent/tools';
 import { systemPrompt, type Context, type Decide } from '../agent/loop';
 import { compactMessages, compactSteps, formatPage } from '../agent/compact';
+import { AccountError, accountIssue, outputLimit } from './accounts';
+import { reserveTokens } from './budget';
+import { contextWindow } from './model-catalog';
 import { contextUsage } from './usage';
 import { trace } from '../agent/diagnostics';
 
@@ -13,6 +16,8 @@ export function agentProvider(settings: ProviderSettings): Decide {
     if (!await browser.permissions.contains({ origins: [providerPermission(settings.baseUrl)] })) {
       throw new Error('Provider permission missing');
     }
+    const missing = accountIssue(settings.baseUrl, settings.apiKey);
+    if (missing) throw new AccountError(missing);
     const messages: unknown[] = [{ role: 'system', content: systemPrompt(context.browserMode) }];
     messages.push(...compactMessages(context.messages));
     // Settings content the user wrote or installed. It guides the work and cannot approve anything.
@@ -38,10 +43,15 @@ export function agentProvider(settings: ProviderSettings): Decide {
     if (context.finish) messages.push({ role: 'user', content: 'The step limit is reached. Without tools, summarize what was done, what the page shows and what remains.' });
     const payload = { model: settings.model, messages,
       ...(context.browserMode && !context.finish ? { tools: availableFunctions(context.observation, context.canCapture), parallel_tool_calls: true } : {}) };
-    const body = JSON.stringify(payload);
+    const serialized = JSON.stringify(payload);
+    const window = contextWindow(settings.baseUrl, settings.chatMetadata ?? { id: settings.model });
+    let body: string;
     const started = Date.now();
     let response: Response;
     for (let attempt = 1; ; attempt++) {
+      const budget = reserveTokens(context.reservedTokens ?? 0, serialized, window, context.screenshot);
+      context.reservedTokens = budget.used;
+      body = JSON.stringify({ ...payload, ...outputLimit(settings.baseUrl, budget.output) });
       response = await providerFetch(settings, 'chat/completions', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body,
         signal: AbortSignal.any([signal, AbortSignal.timeout(45000)]),
@@ -63,6 +73,8 @@ export function agentProvider(settings: ProviderSettings): Decide {
     if (!bytes && context.screenshot && [400, 404, 415, 422].includes(response.status)) {
       throw new DecisionError('image-refused', 'This model could not read the screenshot. Choose a model with image input to work with games and canvas.');
     }
+    const auth = accountIssue(settings.baseUrl, settings.apiKey, response.status);
+    if (auth) throw new AccountError(auth);
     if (!bytes) return { text: `Provider returned HTTP ${response.status}. ${response.status === 429 ? 'The rate limit was reached. Wait a moment, then send "continue".' : 'Check the key, model and tool support.'}` };
     let data;
     try { data = JSON.parse(new TextDecoder().decode(bytes)); }

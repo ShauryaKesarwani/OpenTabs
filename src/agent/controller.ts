@@ -9,6 +9,8 @@ import { previewScreen } from '../browser/screenshot';
 import { getProviderSettings } from '../settings/provider';
 import { canShareContext, ensureAccess, hasAccess } from '../settings/browser-context';
 import { browserExecutor, StaleTarget, TaskError, type Scope } from '../browser/agent-executor';
+import { AccountError } from '../providers/accounts';
+import { BudgetError } from '../providers/budget';
 import { remember, relevantMemories } from '../memory';
 import { completedSteps, controls, localSearch, maxRepeats, nextDecision, repeats, type Context, type Decision, type Planned } from './loop';
 import { canRestart, checkpoint as save, recoverCheckpoints } from './checkpoint';
@@ -178,7 +180,7 @@ async function pause(task: Task, action: Navigation, id: string, target: { tabId
       arriving: action.tool !== 'switch_tab', action, id, taskId: crypto.randomUUID(),
       previousTools: [...(context.previousTools ?? []), ...context.steps.map(step => step.action.tool)],
       chatId: start.chatId, messages: start.messages, goal: task.goal, model: start.model, baseUrl: start.baseUrl,
-      deadline: task.deadline, expires: Math.min(task.deadline, Date.now() + 120000),
+      reservedTokens: context.reservedTokens, deadline: task.deadline, expires: Math.min(task.deadline, Date.now() + 120000),
     });
     if (task.stopped) await replace(target.tabId);
     else if (action.tool === 'switch_tab') void openPanel(target.tabId, undefined, target.url);
@@ -492,7 +494,7 @@ async function run(task: Task, pending?: Pending, answer?: string) {
       answer = undefined;
     }
   } catch (error) {
-    const known = error instanceof TaskError;
+    const known = error instanceof TaskError || error instanceof BudgetError || error instanceof AccountError;
     trace('task.failed', { tab: task.scope.tabId, tool: pending?.action.tool, reason: task.abort.signal.aborted ? 'interrupted'
       : known ? 'page-operation' : error instanceof SyntaxError ? 'invalid-json' : 'unexpected-response' });
     await cancel(task, 'interrupted');

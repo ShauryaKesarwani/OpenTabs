@@ -18,6 +18,7 @@ export type Context = {
   observation?: unknown;
   recentTabs?: unknown;
   usage?: ContextUsage;
+  reservedTokens?: number;
   steps: Step[];
   previousTools?: string[];
   correction?: string;
