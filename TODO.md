@@ -106,7 +106,8 @@ See [PROJECT_BRIEF.md](PROJECT_BRIEF.md) for scope and acceptance checks.
 - [x] Show last-call token use and remaining context from reported usage and model limits, with labeled estimates and manual window settings.
 - [x] Shorten page observations, add page detail levels and targeted reads, and compact old steps and chat by age and model window.
 - [ ] Measure whether a model-written summary of long tasks beats the rule-based compaction.
-- [ ] Add streaming, token budgets, bounded read retries and error recovery. Exercise long tasks across browser suspension.
+- [x] Bound agent requests and retries, carry reservations across handoffs, and test safe interruption in Chromium and Firefox (docs/resume-workflow.md).
+- [ ] Add streaming and reconcile estimates against model-specific tokenization.
 - [ ] Extend destination-aware approvals to consequential tools only after controlled fixture coverage (submissions, sending, purchases, destructive actions and sensitive flows).
 - [~] Add BYOK through an OpenAI-compatible base URL. The direct adapter and settings are implemented. Verify a live provider before expanding providers.
   - [x] Add model discovery, a connection check, and separate or shared providers for STT and TTS. Verify with a localhost mock in Chromium.
@@ -134,9 +135,10 @@ See [PROJECT_BRIEF.md](PROJECT_BRIEF.md) for scope and acceptance checks.
 - [x] Report occupancy without field values and offer a private saved-copy picker in chat with destination and field confirmation.
 - [ ] Test handle permission renewal, moved/renamed and duplicate files, version replacement, quota exhaustion, migration, backup/restore and large libraries in each browser. Add visible storage use and clear/export/import for the whole library.
 - [ ] Add optional local OCR for images and scanned PDFs, page numbers, document categories, sensitivity and expiry. Identify outdated résumés and transcripts before reuse.
-- [ ] Separate confirmed profile facts, preferences, learned suggestions, evidence documents, observations and task logs. Track source, timestamps, confidence, category, scope, sensitivity and correction/deletion history.
-- [ ] Preview and approve fact extraction from résumés, transcripts and free text. Resolve duplicates and contradictions. Preserve links to source passages and let users keep or remove the source independently.
-- [ ] Build job and college application fixtures: map field labels to confirmed facts, cite evidence, ask about gaps, propose the correct file/version, verify changes and stop before submission. Test missing facts, malicious documents and incorrect file suggestions.
+- [x] Keep reviewed resume USERINFO with its source, separate chat facts from PREFERENCES, test restart recall, three synthetic forms, revocation and one-use attachment.
+- [~] Separate confirmed profile facts, preferences, learned suggestions, evidence documents, observations and task logs. Track source, timestamps, confidence, category, scope, sensitivity and correction/deletion history.
+- [~] Preview and approve fact extraction from résumés, transcripts and free text. Resolve duplicates and contradictions. Preserve links to source passages and let users keep or remove the source independently.
+- [~] Build job and college application fixtures: map field labels to confirmed facts, cite evidence, ask about gaps, propose the correct file/version, verify changes and stop before submission. Test missing facts, malicious documents and incorrect file suggestions.
 - [ ] Add provider- and domain-specific sharing controls and a per-task context preview. Check consent again when a document, provider or task changes. Exclude credentials and avoid sending complete profiles or documents.
 - [x] Import preferences from ChatGPT or Claude: one prompt in a new tab, capture of the marked answer, local filtering, review, then save. Offer a prompt to copy into any other assistant. Verify with a stand-in page.
 - [ ] Verify the import with signed-in ChatGPT and Claude accounts. Both page layouts can change.
@@ -147,6 +149,7 @@ See [PROJECT_BRIEF.md](PROJECT_BRIEF.md) for scope and acceptance checks.
 ## Learning while using OpenTabs
 
 - [x] Local learning, on by default since December 2026, every four turns for recognized chat preferences. Store suggestions privately and allow inspection, editing, sharing and deletion.
+- [x] Add separate opt-ins for first-person chat facts and a requested new-tab preference without page content or history.
 - [ ] Expand correction handling and add a separate opt-in for coarse browsing preferences, site exclusions and retention limits.
 - [ ] Aggregate minimal local evidence, e.g. repeated choices of a music service. Never record arbitrary page histories, keystrokes, credentials, private windows or sensitive form contents.
 - [ ] Propose memories with evidence and confidence. Let users accept, edit, reject or suppress suggestions. Inferred information cannot authorize actions or become a confirmed application fact automatically.
@@ -172,7 +175,8 @@ OpenTabs is meant to be an open base that people extend for their own browser wo
 
 ## Later integrations and release
 
-- [ ] Verify official ChatGPT sign-in eligibility, redirects and entitlement independently of memory import.
+- [x] Review OpenAI and OpenCode auth docs, add OpenCode Console API preset and mock missing, rejected and unauthorized keys (docs/provider-access.md).
+- [ ] Obtain provider-approved client registration, redirects and inference entitlement before implementing account sign-in.
 - [x] Add one local alarm with optional recurrence, missed-run handling, toolbar badge and opt-in unfinished-chat nudges.
 - [ ] Explore meeting alerts, time zones, notification consent and scheduled task execution.
 - [ ] Evaluate an optional native companion and authenticated MCP bridge with pairing, per-client scopes and the same executor approvals. No mandatory backend or unauthenticated listeners.
