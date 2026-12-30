@@ -5,20 +5,20 @@ import { startDemoForm, stopDemoForm } from '../protocol/demo-form';
 
 export function DemoFormControl() {
   const [pending, setPending] = useState<string>();
-  const [status, setStatus] = useState({ text: '', tone: 'text-slate-300' });
+  const [status, setStatus] = useState({ text: '', tone: 'text-(--quiet)' });
 
   async function fill() {
     const taskId = beginDemo();
     setPending(taskId);
-    setStatus({ text: 'Inspecting and filling the demo fields…', tone: 'text-sky-300' });
+    setStatus({ text: 'Inspecting and filling the demo fields…', tone: 'text-(--accent)' });
     try {
       const result = await browser.runtime.sendMessage({ ...startDemoForm, taskId });
       endDemo(taskId, result?.verified === true);
       setStatus(result?.verified === true
-        ? { text: 'Both demo fields filled and verified.', tone: 'text-emerald-300' }
-        : { text: typeof result?.error === 'string' ? result.error : 'No response. Refresh the fixture and reopen OpenTabs.', tone: 'text-rose-300' });
+        ? { text: 'Both demo fields filled and verified.', tone: 'text-(--good)' }
+        : { text: typeof result?.error === 'string' ? result.error : 'No response. Refresh the fixture and reopen OpenTabs.', tone: 'text-(--bad)' });
     } catch {
-      setStatus({ text: 'OpenTabs disconnected. Check the fields, then refresh the fixture.', tone: 'text-rose-300' });
+      setStatus({ text: 'OpenTabs disconnected. Check the fields, then refresh the fixture.', tone: 'text-(--bad)' });
     } finally {
       endDemo(taskId);
       setPending(undefined);
@@ -31,7 +31,7 @@ export function DemoFormControl() {
       if (!pending) return void fill();
       void browser.runtime.sendMessage({ ...stopDemoForm, taskId: pending }).catch(() => {});
       endDemo(pending);
-      setStatus({ text: 'Stopping…', tone: 'text-sky-300' });
+      setStatus({ text: 'Stopping…', tone: 'text-(--accent)' });
     }}>{pending ? 'Stop' : 'Fill demo form'}</button>
     <p role="status" className={status.tone}>{status.text}</p>
   </div>;

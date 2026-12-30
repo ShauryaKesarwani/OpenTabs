@@ -10,6 +10,7 @@ import { FloatingAssistant } from '../../src/ui/FloatingAssistant';
 import { createDemoFeedback } from '../../src/ui/demo-feedback';
 import { createActionFeedback } from '../../src/ui/action-feedback';
 import { watchShortcut } from '../../src/settings/watch-shortcut';
+import { defaultTheme, watchTheme } from '../../src/settings/theme';
 import { installShortcut } from '../../src/ui/shortcut';
 import { createPageTools } from '../../src/browser/page-tools';
 import { handleAttachment, prepareAttachment } from '../../src/browser/attachment';
@@ -27,6 +28,8 @@ export default defineContentScript({
     let feedbackLayer: HTMLElement | undefined;
     let assistantContainer: HTMLElement | undefined;
     let openVersion = 0;
+    let theme = defaultTheme;
+    let themed: HTMLElement | undefined;
     let restored = false;
     let view: 'new' | 'history' | undefined;
     const demo = isDemoFixture(location.href);
@@ -62,6 +65,8 @@ export default defineContentScript({
           isolateEvents: true,
           css: styles.replaceAll(':root', ':host'),
           onMount(container) {
+            themed = container;
+            container.dataset.theme = theme;
             assistantContainer = document.createElement('div');
             feedbackLayer = document.createElement('div');
             feedbackLayer.className = 'demo-feedback';
@@ -76,6 +81,7 @@ export default defineContentScript({
             mountedRoot?.unmount();
             root = undefined;
             assistantContainer = undefined;
+            themed = undefined;
             feedbackLayer = undefined;
           },
         }).then(created => { ui = created; ui.mount(); }).catch((error: unknown) => {
@@ -92,6 +98,10 @@ export default defineContentScript({
       openVersion += 1;
       return mount().then(render);
     }
+    ctx.onInvalidated(watchTheme(next => {
+      theme = next;
+      if (themed) themed.dataset.theme = next;
+    }));
     const shortcut = watchShortcut();
     ctx.onInvalidated(shortcut.stop);
     ctx.onInvalidated(installShortcut(() => void open().catch(() => {}), shortcut.current));

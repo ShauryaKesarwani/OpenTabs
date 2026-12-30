@@ -2,10 +2,12 @@ import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { browser } from 'wxt/browser';
 import { isBackgroundCheckReply, type BackgroundCheckRequest } from '../../src/protocol/background-check';
+import { themePage } from '../../src/settings/theme';
 import './style.css';
 import { Permissions } from './Permissions';
 import { webAccess } from '../../src/settings/site-access';
 
+themePage();
 const root = document.getElementById('root');
 
 if (!root) {

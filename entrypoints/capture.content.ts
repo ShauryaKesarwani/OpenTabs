@@ -2,6 +2,8 @@ import { browser } from 'wxt/browser';
 import { defineContentScript } from 'wxt/utils/define-content-script';
 import { capturedAnswer } from '../src/memory/import-prompt';
 import { clickElement, enterText, focusOn, pressKey, valueOf } from '../src/browser/input';
+import { watchTheme } from '../src/settings/theme';
+import themeStyles from '../src/ui/theme.css?inline';
 
 declare global { var openTabsCapture: boolean | undefined; }
 
@@ -25,10 +27,11 @@ export default defineContentScript({
     const host = document.createElement('opentabs-capture');
     const root = host.attachShadow({ mode: 'closed' });
     const style = document.createElement('style');
-    style.textContent = `:host{all:initial;position:fixed;right:20px;bottom:20px;z-index:2147483647;font:14px/1.45 system-ui,sans-serif}
-      div{display:flex;gap:14px;align-items:center;max-width:340px;padding:12px 12px 12px 18px;border-radius:22px;background:#1b1917;color:#f4eee5;box-shadow:0 12px 40px #0007}
-      button{flex:none;font:inherit;font-weight:600;color:#f4eee5;background:#36312c;border:0;border-radius:14px;padding:7px 13px;cursor:pointer}`;
+    style.textContent = `${themeStyles.replaceAll(':root', ':host')}:host{all:initial;position:fixed;right:20px;bottom:20px;z-index:2147483647;font:14px/1.45 system-ui,sans-serif}
+      div{display:flex;gap:14px;align-items:center;max-width:340px;padding:12px 12px 12px 18px;border-radius:22px;background:var(--bg);color:var(--ink);box-shadow:0 12px 40px #0007}
+      button{flex:none;font:inherit;font-weight:600;color:var(--ink);background:var(--hover);border:0;border-radius:14px;padding:7px 13px;cursor:pointer}`;
     const card = document.createElement('div');
+    ctx.onInvalidated(watchTheme(theme => { card.dataset.theme = theme; }));
     const status = document.createElement('span');
     status.setAttribute('role', 'status');
     const cancel = document.createElement('button');

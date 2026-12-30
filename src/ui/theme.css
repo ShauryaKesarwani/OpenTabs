@@ -1,0 +1,38 @@
+/* Four dark and four light looks. A theme sets its background and the rest follows from it. */
+:root, [data-theme] {
+  color-scheme: dark;
+  --bg: #0b1215;
+  --ink: #ebf2f6;
+  --canvas: color-mix(in srgb, var(--bg), #000 35%);
+  --raised: color-mix(in srgb, var(--bg), var(--ink) 6%);
+  --hover: color-mix(in srgb, var(--bg), var(--ink) 11%);
+  --line: color-mix(in srgb, var(--ink) 10%, transparent);
+  --edge: color-mix(in srgb, var(--ink) 24%, transparent);
+  --quiet: color-mix(in srgb, var(--bg), var(--ink) 63%);
+  --accent: #a9c9ff;
+  --accent-hover: #c4daff;
+  --on-accent: #10203c;
+  --good: #8fdcb6;
+  --bad: #ffb0b8;
+  --notice: #ffcb7d;
+}
+[data-theme=charcoal] { --bg: #121212; --ink: #f2f2f2; }
+[data-theme=gunmetal] { --bg: #1d1f21; --ink: #f1f3f4; }
+[data-theme=jet] { --bg: #161618; --ink: #f2f2f4; }
+
+:is([data-theme=pearl], [data-theme=marble], [data-theme=lavender], [data-theme=parchment]) {
+  color-scheme: light;
+  --ink: #17202b;
+  --canvas: color-mix(in srgb, var(--bg), var(--ink) 4%);
+  --quiet: color-mix(in srgb, var(--bg), var(--ink) 72%);
+  --accent: #2563c9;
+  --accent-hover: #1d53ad;
+  --on-accent: #fff;
+  --good: #12693f;
+  --bad: #b3261e;
+  --notice: #855000;
+}
+[data-theme=pearl] { --bg: #fcfcf7; }
+[data-theme=marble] { --bg: #f2f8fc; }
+[data-theme=lavender] { --bg: #f4f1f8; }
+[data-theme=parchment] { --bg: #fbf5df; }

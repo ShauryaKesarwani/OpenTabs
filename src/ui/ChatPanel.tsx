@@ -425,7 +425,7 @@ export function ChatPanel({ hide, id, open, setOpen, demo, view, openVersion, re
       }
     }}>
     <div className="voice-card" role="group" aria-label="Voice" hidden={!voice}>
-      <div className="voice-text">
+      <div className="voice-text floating">
         {latestReply?.role === 'assistant' && !problem && <p className="reply">{latestReply.content}</p>}
         {recorder.state === 'transcribing' ? <p role="status">Got it…</p>
           : listening ? <p role="status">{recorder.state === 'starting' ? 'One moment…' : 'I’m listening'}</p>
@@ -492,6 +492,7 @@ export function ChatPanel({ hide, id, open, setOpen, demo, view, openVersion, re
           <SpeechOutput key={JSON.stringify([provider.tts, latestReply.content, messages.at(-2)?.content])}
             provider={provider.tts} text={latestReply.content} />}
         {offer && provider && <div className="note offer">
+          <p className="asks">Unfinished task</p>
           <strong>{offer.redirected ? `Destination changed. Continue on ${location.origin}?` : 'Continue on this page?'}</strong>
           <p>{offer.goal}</p>
           <p className="quiet">Resume shares this page and up to 10 permitted recent tabs with {new URL(provider.baseUrl).hostname}.</p>

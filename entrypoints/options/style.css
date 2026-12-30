@@ -1,16 +1,7 @@
 @import "tailwindcss";
+@import "../../src/ui/theme.css";
 
 :root {
-  color-scheme: dark;
-  --canvas: #131110;
-  --paper: #1b1917;
-  --raised: #282421;
-  --hover: #36312c;
-  --line: #ffeed914;
-  --ink: #f4eee5;
-  --quiet: #ada398;
-  --accent: #e6d3b3;
-  --on-accent: #251d13;
   font: 15px/1.55 system-ui, sans-serif;
   color: var(--ink);
   background: var(--canvas);
@@ -25,7 +16,7 @@ h1 { margin: 0 0 1.5rem; font-size: 1.8rem; font-weight: 650; letter-spacing: -.
 h2 { font-size: 1.2rem; font-weight: 650; letter-spacing: -.01em; }
 h3 { font-size: 1rem; font-weight: 600; }
 p { color: var(--quiet); font-size: .88rem; }
-[role="alert"] { color: #f3aa9c; }
+[role="alert"] { color: var(--bad); }
 
 .settings-layout {
   display: grid;
@@ -42,7 +33,7 @@ nav { display: grid; gap: .15rem; margin-top: 1.75rem; }
 nav a { padding: .5rem .85rem; border-radius: .85rem; color: var(--quiet); font-weight: 550; }
 nav a:hover { color: var(--ink); }
 nav a[aria-current] { background: var(--raised); color: var(--ink); }
-.settings-layout main section { margin-bottom: 1rem; padding: clamp(1rem, 3vw, 1.6rem); border-radius: 1.6rem; background: var(--paper); }
+.settings-layout main section { margin-bottom: 1rem; padding: clamp(1rem, 3vw, 1.6rem); border-radius: 1.6rem; background: var(--bg); }
 #general section { margin: 0; padding: .5rem 0 1rem; }
 
 fieldset { min-width: 0; }
@@ -73,9 +64,9 @@ button {
 }
 button:hover:not(:disabled) { background: var(--hover); }
 button:disabled { opacity: .45; cursor: default; }
-button[aria-pressed="true"] { background: #e6d3b324; color: var(--accent); }
+button[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
 button.primary { background: var(--accent); color: var(--on-accent); }
-button.primary:hover:not(:disabled) { background: #f2e4cb; }
+button.primary:hover:not(:disabled) { background: var(--accent-hover); }
 button:is(.underline, .text) { padding: 0; background: none; color: var(--quiet); font-weight: 400; text-decoration: none; }
 button:is(.underline, .text):hover:not(:disabled) { background: none; color: var(--ink); text-decoration: underline; }
 summary { color: var(--quiet); font-size: .88rem; cursor: pointer; }
@@ -84,7 +75,7 @@ details[open] > summary { margin-bottom: .7rem; }
 
 .provider-list { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .4rem; }
 .provider-list button:last-child { grid-column: span 2; }
-.save-row { display: flex; align-items: center; gap: .85rem; position: sticky; bottom: 0; padding: .9rem 0; background: var(--paper); }
+.save-row { display: flex; align-items: center; gap: .85rem; position: sticky; bottom: 0; padding: .9rem 0; background: var(--bg); }
 .save-row button { flex-shrink: 0; }
 
 .setting { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-top: 1rem; font-weight: 550; }
@@ -93,6 +84,14 @@ details[open] > summary { margin-bottom: .7rem; }
 .check { display: flex; align-items: center; gap: .55rem; font-size: .9rem; }
 .row { display: flex; flex-wrap: wrap; gap: .5rem; }
 .stack { display: grid; gap: .4rem; margin-top: 1rem; font-size: .9rem; font-weight: 550; }
+.swatch-group { margin-top: 1rem; color: var(--quiet); font-size: .88rem; }
+.swatches { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); gap: .6rem; margin-top: .4rem; }
+.swatch { position: relative; display: grid; gap: 1.1rem; padding: .8rem .9rem; border-radius: 1.1rem; background: var(--bg); box-shadow: inset 0 0 0 1px var(--edge); color: var(--ink); font-size: .9rem; font-weight: 550; cursor: pointer; }
+.swatch:has(:checked) { box-shadow: inset 0 0 0 2px var(--accent); }
+.swatch:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.swatch-sample { display: flex; gap: .35rem; }
+.swatch-sample i { width: 2.2rem; height: .7rem; border-radius: 1rem; background: var(--accent); }
+.swatch-sample i + i { width: 1.4rem; background: var(--hover); }
 #skills h3 { margin-top: 1.4rem; }
 .skills { margin-block: .8rem; }
 .skills > li:not(:has(form)) { display: flex; align-items: center; gap: .9rem; padding-block: .7rem; }
@@ -108,7 +107,7 @@ details[open] > summary { margin-bottom: .7rem; }
 .grant { max-width: 26rem; margin-top: 2rem; }
 .grant h1 { margin: .8rem 0 .4rem; font-size: 1.35rem; }
 .grant .choices { display: flex; flex-wrap: wrap; gap: .5rem; margin-block: 1.1rem; }
-.import { display: grid; gap: .8rem; margin-block: 1.2rem; padding: 1.1rem; border-radius: 1.2rem; background: #e6d3b312; --raised: #332e29; --hover: #403932; }
+.import { display: grid; gap: .8rem; margin-block: 1.2rem; padding: 1.1rem; border-radius: 1.2rem; background: color-mix(in srgb, var(--accent) 7%, transparent); }
 .import .prompt { margin-bottom: .7rem; overflow-wrap: anywhere; }
 .import textarea { margin-bottom: .6rem; }
 .review { display: grid; gap: .35rem; }

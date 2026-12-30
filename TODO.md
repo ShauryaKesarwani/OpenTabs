@@ -43,7 +43,7 @@ See [PROJECT_BRIEF.md](PROJECT_BRIEF.md) for scope and acceptance checks.
 - [ ] Add a right-click menu on pages with options that depend on the target: ask about this page, explain or translate the selection, summarize a link, search for an image, fill this field, save the selection as a preference. Send only the clicked target and route every action through the same approvals.
 - [x] Drag and throw the character, keep its place and open panels towards the free side. Add a right-click menu with New chat, History, Model, Settings and Hide.
 - [x] Keep a voice conversation going: listen, reply aloud, listen again, with Stop and Type. Answer questions by voice.
-- [x] Warm oil-black theme, eased fades instead of springs, and full text on hover.
+- [x] Obsidian theme with the sky blue character, eased fades instead of springs, and full text on hover.
 - [ ] Move the character aside when it covers the active field, and offer looks to choose from.
 - [x] Show a virtual cursor, action label and target outline for typing, clicking, selecting and searching. Recheck the element after the animation.
 - [ ] Add cursor failure states and keyboard cancellation while focus is outside the panel.
@@ -57,10 +57,12 @@ See [PROJECT_BRIEF.md](PROJECT_BRIEF.md) for scope and acceptance checks.
 
 - [ ] Change the bot's characters.
 - [ ] Change the colour of the circle around the bot to green or red.
-- [ ] Add a "Customize theme" option in Settings.
-- [ ] Try showing response text or text indicating the bot's current state as a shadow behind white floating text.
+- [x] Add a theme choice in Settings: Obsidian, Charcoal, Gunmetal and Jet black, or Pearl, Marble, Lavender and Parchment. It applies to open pages at once.
+- [x] Redesign questions and approvals: a small label, the question in larger text, then equal buttons.
+- [ ] Check all eight themes, the floating speech text over light and dark pages, and the question card in Chromium and Zen. Rerun the tests for this change.
+- [x] Try showing response text or text indicating the bot's current state as a shadow behind white floating text.
 - [ ] Replace sudden text switches with smoother word-by-word filling.
-- [ ] Change the character blob's colour because it looks scary and try new styles.
+- [x] Change the character blob's colour because it looked scary. Samples were compared and the sky blue robot is back.
 
 ### Non-cosmetic
 
@@ -163,6 +165,7 @@ OpenTabs is meant to be an open base that people extend for their own browser wo
 - [x] Write, import, export, enable and delete skills and custom instructions in Settings. A skill cannot grant permissions or skip approvals.
 - [ ] Design plugins that bundle skills and connections, with declared permissions, a version and a source. Agree on the design before building, including what store rules allow.
 - [ ] Connect to MCP servers over HTTPS as a client, with a permission per server, visible tool names, approval by risk and separate consent for page data.
+- [ ] Work in one tab while the user browses another. Show any question, approval or result in the tab the user is on, name the tab it belongs to, and recheck the target before acting. Fall back to the toolbar badge or a notification where OpenTabs has no access. Check what background tabs limit, such as timers, focus and screenshots.
 - [ ] Run approved skills in the background on a schedule or trigger, in their own tab, with a visible log, a stop control and the same approvals.
 - [ ] Publish the format, a sample skill and a contributor guide, and add contract tests for third-party additions.
 
