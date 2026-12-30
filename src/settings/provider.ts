@@ -1,4 +1,5 @@
 import { browser } from 'wxt/browser';
+import { browserVoice } from '../providers/speech-presets';
 import { validWindow, type CatalogModel } from '../providers/model-catalog';
 
 export type ProviderEndpoint = {
@@ -8,6 +9,9 @@ export type ProviderEndpoint = {
 
 export type SpeechSettings = {
   model: string;
+  // Read aloud only.
+  voice?: string;
+  speed?: number;
   separateEndpoint: ProviderEndpoint | null;
 };
 
@@ -19,7 +23,7 @@ export type ProviderSettings = ProviderEndpoint & {
 };
 
 type PublicModel = { baseUrl: string; model: string };
-export type PublicProvider = PublicModel & { chatMetadata?: CatalogModel; stt: PublicModel; tts: PublicModel };
+export type PublicProvider = PublicModel & { chatMetadata?: CatalogModel; stt: PublicModel; tts: PublicModel & { voice?: string; speed?: number } };
 
 const key = 'openAiCompatibleProvider';
 export const providerDefaults: ProviderSettings = {
@@ -27,7 +31,7 @@ export const providerDefaults: ProviderSettings = {
   apiKey: '',
   model: 'gpt-4o-mini',
   stt: { model: '', separateEndpoint: null },
-  tts: { model: '', separateEndpoint: null },
+  tts: { model: browserVoice, separateEndpoint: null },
 };
 
 export function normalizeBaseUrl(value: string): string {
@@ -45,10 +49,18 @@ export function providerPermission(baseUrl: string): string {
   return `${protocol}//${hostname}/*`;
 }
 
-export function speechProvider(settings: ProviderSettings, kind: 'stt' | 'tts'): ProviderEndpoint & { model: string } {
-  const { model, separateEndpoint } = settings[kind];
+export function speechProvider(settings: ProviderSettings, kind: 'stt' | 'tts'): ProviderEndpoint & { model: string; voice?: string; speed?: number } {
+  const { model, separateEndpoint, voice, speed } = settings[kind];
   const { baseUrl, apiKey } = separateEndpoint ?? settings;
-  return { baseUrl, apiKey, model };
+  return { baseUrl, apiKey, model, ...(voice && { voice }), ...(speed && { speed }) };
+}
+
+// Without a speech model, replies are read by the device itself.
+function readVoice(value: unknown): SpeechSettings {
+  const { voice, speed } = (value ?? {}) as { voice?: unknown; speed?: unknown };
+  const { model, separateEndpoint } = readSpeechSettings(value);
+  return { model: model || browserVoice, separateEndpoint, ...(typeof voice === 'string' && voice && { voice: voice.slice(0, 200) }),
+    ...(typeof speed === 'number' && speed >= .5 && speed <= 2 && { speed }) };
 }
 
 function readSpeechSettings(value: unknown, fallbackModel = ''): SpeechSettings {
@@ -90,7 +102,7 @@ export async function getProviderSettings(): Promise<ProviderSettings | null> {
       chatMetadata,
       baseUrl: normalizeBaseUrl(values.baseUrl), apiKey: values.apiKey, model: values.model,
       stt: readSpeechSettings('stt' in stored ? stored.stt : undefined, legacyModel),
-      tts: readSpeechSettings('tts' in stored ? stored.tts : undefined),
+      tts: readVoice('tts' in stored ? stored.tts : undefined),
     };
   } catch {
     return null;
@@ -109,6 +121,6 @@ export function publicProvider(settings: ProviderSettings): PublicProvider {
     ...publicModel(settings),
     chatMetadata: settings.chatMetadata,
     stt: publicModel(speechProvider(settings, 'stt')),
-    tts: publicModel(speechProvider(settings, 'tts')),
+    tts: (({ apiKey, ...voice }) => voice)(speechProvider(settings, 'tts')),
   };
 }

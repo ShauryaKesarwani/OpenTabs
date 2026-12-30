@@ -1,0 +1,21 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Fixture mines</title>
+<style>body{margin:0}canvas{display:block}</style>
+<p>Clear the field</p>
+<canvas width="400" height="400"></canvas>
+<script>
+// A game drawn on a canvas: no labels, only positions, buttons and keys.
+const moves = [];
+const canvas = document.querySelector('canvas');
+const pen = canvas.getContext('2d');
+const cell = event => {
+  const box = canvas.getBoundingClientRect();
+  return [Math.floor((event.clientX - box.left) / 100), Math.floor((event.clientY - box.top) / 100)];
+};
+const paint = (x, y, color) => { pen.fillStyle = color; pen.fillRect(x * 100 + 2, y * 100 + 2, 96, 96); };
+for (let x = 0; x < 4; x++) for (let y = 0; y < 4; y++) paint(x, y, '#6a8f3c');
+canvas.addEventListener('mousedown', event => { if (event.button === 0) { const [x, y] = cell(event); moves.push(['dig', x, y]); paint(x, y, '#d8c49a'); } });
+canvas.addEventListener('contextmenu', event => { event.preventDefault(); const [x, y] = cell(event); moves.push(['flag', x, y]); paint(x, y, '#c0392b'); });
+addEventListener('keydown', event => moves.push(['key', event.key]));
+</script>

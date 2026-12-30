@@ -33,7 +33,7 @@ export function compactSteps(steps: Step[]): string[] {
     if ('id' in args && label) args.id = label;
     const age = steps.length - index;
     if (age > 12) return `${tool} ${label ?? ''}`.trim();
-    const outcome = clip(JSON.stringify(result) ?? 'done', age <= 3 ? 2500 : 160);
+    const outcome = clip(JSON.stringify(result) ?? 'done', tool === 'read_pages' && age <= 6 ? 9000 : age <= 3 ? 2500 : 160);
     return `${tool} ${JSON.stringify(args)} → ${outcome}`;
   });
   // Runs of the same old action carry no extra information.
@@ -53,12 +53,14 @@ type Element = { id: string; role: string; label: string; options?: { index: num
 export function formatPage(observation: unknown): string {
   const { origin, currentPage } = (observation ?? {}) as { origin?: string; currentPage?: Record<string, unknown> };
   if (!currentPage) return '';
-  const { title, path, text, elements, uploads, ...rest } = currentPage as Record<string, unknown> & { elements?: Element[] };
+  const { title, path, text, elements, uploads, layout, ...rest } = currentPage as Record<string, unknown> & { elements?: Element[]; layout?: Record<string, unknown>[] };
   const state = Object.entries(rest).map(([key, value]) => value === true ? key : `${key}=${JSON.stringify(value)}`);
   const lines = [`page ${JSON.stringify(`${origin ?? ''}${path ?? ''}`)} title ${JSON.stringify(title ?? '')}`];
   if (state.length) lines.push(`state ${state.join(' ')}`);
   if (text) lines.push(`text ${JSON.stringify(text)}`);
   if (uploads) lines.push(`uploads ${JSON.stringify(uploads)}`);
+  if (layout?.length) lines.push('layout', ...layout.map(({ kind, label, ...extra }) =>
+    [kind, JSON.stringify(label), ...Object.entries(extra).map(([key, value]) => `${key}=${JSON.stringify(value)}`)].join(' ')));
   if (elements?.length) lines.push('controls', ...elements.map(({ id, role, label, options, ...extra }) => {
     const details = Object.entries(extra).flatMap(([key, value]) =>
       value === false ? key === 'checked' ? ['unchecked'] : [] : value === true ? [key] : [`${key}=${JSON.stringify(value)}`]);

@@ -52,6 +52,8 @@ export type RecorderState = 'idle' | 'starting' | 'listening' | 'transcribing';
 const maxMs = 60_000;
 const pauseMs = 1500;
 const silentMs = 9000;
+// After a reply people need time to read and think.
+const followUpMs = 25_000;
 
 export function useRecorder(provider: PublicProvider['stt'] | null, onText: (text: string) => void) {
   const [state, setState] = useState<RecorderState>('idle');
@@ -63,7 +65,7 @@ export function useRecorder(provider: PublicProvider['stt'] | null, onText: (tex
 
   useEffect(() => () => session.current?.stop(false), []);
 
-  async function start() {
+  async function start(followUp = false) {
     if (session.current || !available || !provider) return;
     setError('');
     setState('starting');
@@ -99,7 +101,7 @@ export function useRecorder(provider: PublicProvider['stt'] | null, onText: (tex
       if (level > Math.max(.018, floor * 2.6)) { spoke += 60; heard = now; }
       else floor += (level - floor) * .04;
       if (spoke >= 240 && now - heard > pauseMs) stop(true);
-      else if (spoke < 240 && now - started > silentMs) { setError('I did not hear anything. Tap to try again.'); stop(false); }
+      else if (spoke < 240 && now - started > (followUp ? followUpMs : silentMs)) { if (!followUp) setError('I did not hear anything. Tap to try again.'); stop(false); }
     }, 60);
     function stop(deliver: boolean) {
       if (recorder.state !== 'recording') return;

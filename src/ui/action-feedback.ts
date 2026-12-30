@@ -4,7 +4,7 @@ import { lookAt } from './mood';
 export function createActionFeedback(layer: () => HTMLElement | undefined) {
   let previous: { x: number; y: number } | undefined;
   let clear = () => {};
-  return function show(target: HTMLElement, action: string) {
+  return function show(target: { getBoundingClientRect(): DOMRect }, action: string) {
     clear();
     const root = layer();
     if (!root?.isConnected) return;

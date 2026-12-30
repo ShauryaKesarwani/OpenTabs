@@ -3,13 +3,13 @@ import { sendToDocument } from './page-channel';
 import { tabPage } from './tab-list';
 import type { Action } from '../agent/tools';
 import type { Progress } from '../protocol/agent';
-import type { PageAction } from '../protocol/page-tools';
+import type { PageAction, ReadLevel } from '../protocol/page-tools';
 import { getDocumentFile, listDocuments } from '../documents';
 import { providerPermission } from '../settings/provider';
 import { trace } from '../agent/diagnostics';
 import { mayActivate, mayNavigate, maySwitch, privateText } from '../agent/policy';
 import type { PageDetail } from '../agent/compact';
-import { travelField } from '../agent/travel';
+import { readPages } from './read-pages';
 import { z } from '../protocol/schema';
 
 const risk = z.enum(['none', 'book', 'commit']);
@@ -21,12 +21,15 @@ export class TaskError extends Error {}
 export class StaleTarget extends TaskError {}
 
 export type Scope = { tabId: number; windowId: number; url: string; documentKey: string; documentId?: string };
-export type Policy = { goal: string; said: string; memories: string[]; preferences: string[]; suspicious: boolean; links: string[] };
+export type Policy = { goal: string; said: string; memories: string[]; preferences: string[]; suspicious: boolean; links: string[];
+  // The user shared the screen of this site for the whole task, so its canvas may be clicked too.
+  screen?: boolean };
 
 export function browserExecutor(scope: Scope, signal: AbortSignal, policy: Policy, taskId: string) {
-  const { goal, said, memories, preferences, suspicious, links } = policy;
+  const { goal, said, memories, preferences, suspicious, links, screen } = policy;
   const { origin } = new URL(scope.url);
-  async function page(action: PageAction | { tool: 'describe'; id: string; preview?: string } | { tool: 'settle' } | { tool: 'observe'; detail: PageDetail } |
+  async function page(action: PageAction | { tool: 'describe'; id: string; preview?: string } | { tool: 'settle' } | { tool: 'observe'; detail: PageDetail; level?: ReadLevel } |
+    { tool: 'describe-point'; x: number; y: number; preview?: boolean } |
     { tool: 'prepare-file'; label: string } |
     { type: 'attach-once'; ticket: string; index: number; name: string; mime: string; bytes: string }) {
     signal.throwIfAborted();
@@ -35,7 +38,7 @@ export function browserExecutor(scope: Scope, signal: AbortSignal, policy: Polic
     let result: unknown;
     // The top frame checks its own document key, so a message can never reach a later page.
     // A missing response to a write is ambiguous and is never sent twice.
-    const attempts = tool === 'read' || tool === 'observe' || tool === 'describe' ? 3 : 1;
+    const attempts = tool === 'read' || tool === 'observe' || tool === 'describe' || tool === 'describe-point' ? 3 : 1;
     for (let attempt = 1; attempt <= attempts; attempt++) {
       if (attempt > 1) await new Promise(resolve => setTimeout(resolve, 100 * attempt));
       signal.throwIfAborted();
@@ -51,7 +54,7 @@ export function browserExecutor(scope: Scope, signal: AbortSignal, policy: Polic
     signal.throwIfAborted();
     if (!result || typeof result !== 'object') {
       // A click or Enter that leaves the page often closes the channel before it can answer.
-      if (tool === 'click' || tool === 'press' || tool === 'type') return { dispatched: true, unconfirmed: true };
+      if (tool === 'click' || tool === 'click_at' || tool === 'press' || tool === 'type') return { dispatched: true, unconfirmed: true };
       throw new TaskError('Lost contact with the page. Check for changes before retrying.');
     }
     if ('stale' in result) {
@@ -68,10 +71,7 @@ export function browserExecutor(scope: Scope, signal: AbortSignal, policy: Polic
       throw new TaskError('The page operation could not be verified. Check the field before retrying.');
     }
     if ((tool === 'read' || tool === 'observe') && 'elements' in result && Array.isArray(result.elements)) {
-      const fields = result.elements.map(e => travelField(e.label));
-      trace('page.snapshot', { tab: scope.tabId, count: result.elements.length,
-        from: fields.filter(f => f === 'from').length, to: fields.filter(f => f === 'to').length,
-        date: fields.filter(f => f === 'date').length, options: result.elements.filter(e => e.option).length });
+      trace('page.snapshot', { tab: scope.tabId, count: result.elements.length, options: result.elements.filter(e => e.option).length });
     }
     return result;
   }
@@ -82,9 +82,23 @@ export function browserExecutor(scope: Scope, signal: AbortSignal, policy: Polic
     return tabPage(open, action);
   }
 
+  // Only addresses the user or the page supplied are read without a review, as with navigate.
+  async function destinations(items: string[]) {
+    const urls = await Promise.all(items.map(async item => {
+      const url = /^https?:/i.test(item) ? item : described.parse(await page({ tool: 'describe', id: item })).href;
+      if (!url || !URL.canParse(url)) throw new TaskError('read_pages takes IDs of listed links or full URLs.');
+      const parsed = new URL(url);
+      if (!/^https?:$/.test(parsed.protocol) || parsed.username || parsed.password) throw new TaskError('Unsafe destination.');
+      if (!await browser.permissions.contains({ origins: [providerPermission(parsed.href)] })) throw new TaskError(`OpenTabs has no access to ${parsed.hostname}.`);
+      return { url: parsed.href, automatic: !/^https?:/i.test(item) || mayNavigate(goal, said, parsed.href, scope.url, links.includes(parsed.href), memories, preferences) };
+    }));
+    return urls.filter((item, index) => urls.findIndex(other => other.url === item.url) === index);
+  }
+
+  let reading: string[] = [];
   let opens: string | undefined;
   async function prompt(action: Action, preview = false): Promise<Progress['prompt']> {
-    if (action.tool === 'ask') return { kind: 'question', text: action.question, choices: action.choices };
+    if (action.tool === 'ask') return { kind: 'question', text: action.question, choices: action.choices ?? [] };
     let text: string;
     let destination: string | undefined;
     let automatic = false;
@@ -99,8 +113,25 @@ export function browserExecutor(scope: Scope, signal: AbortSignal, policy: Polic
       return { kind: 'attachment', choices: ['Decline'], attachment: { ticket: target.ticket, index: 0, files },
         text: `${origin}\nAttach to: ${target.label}\nThis site can read or upload your file immediately.` };
     }
-    if (action.tool === 'click' || action.tool === 'type' || action.tool === 'select' || action.tool === 'press') {
-      const target = described.parse(await page({ tool: 'describe', id: action.id, ...(preview && { preview: action.tool }) }));
+    if (action.tool === 'click_at') {
+      const found = await page({ tool: 'describe-point', x: action.x, y: action.y, ...(preview && { preview }) });
+      if ('failed' in found) throw new TaskError(String(found.failed));
+      const target = described.parse(found);
+      // A canvas or empty area has no label to judge, so it needs the shared screen.
+      const opaque = target.role === 'surface' && /^(?:canvas|page area)$/.test(target.label);
+      automatic = mayActivate(goal, target.risk, target.paymentPage) && (!opaque || (!!screen && !target.paymentPage));
+      text = `${origin}\n${action.button === 'right' ? 'Right-click' : 'Click'} at ${Math.round(action.x / 10)}% across, ${Math.round(action.y / 10)}% down: ${target.label}`;
+    } else if (action.tool === 'press' && !action.id) {
+      // Keys sent to the page itself activate no control. Enter could still confirm something a page script handles.
+      automatic = !!goal && (!['Enter', 'Space'].includes(action.key) || !!screen);
+      text = `${origin}\nPress ${action.key} on the page`;
+    } else if (action.tool === 'read_pages') {
+      const targets = await destinations(action.links);
+      reading = targets.map(target => target.url);
+      automatic = !!goal && targets.every(target => target.automatic);
+      text = `Read these pages in background tabs and share their text with your provider?\n${reading.join('\n')}`;
+    } else if (action.tool === 'click' || action.tool === 'type' || action.tool === 'select' || action.tool === 'press') {
+      const target = described.parse(await page({ tool: 'describe', id: action.id!, ...(preview && { preview: action.tool }) }));
       const enters = (action.tool === 'press' && action.key === 'Enter') || (action.tool === 'type' && action.submit);
       const activates = action.tool === 'click' || (action.tool === 'press' && ['Enter', 'Space'].includes(action.key));
       // Enter in a text field submits it; anywhere else it activates the control itself.
@@ -168,7 +199,7 @@ export function browserExecutor(scope: Scope, signal: AbortSignal, policy: Polic
           !required.choices.includes(answer) || answer === 'Decline'))) {
       throw new StaleTarget('The destination or action changed before execution.');
     }
-    if (['type', 'select', 'click', 'press'].includes(action.tool)) {
+    if (['type', 'select', 'click', 'click_at', 'press'].includes(action.tool)) {
       await new Promise(resolve => setTimeout(resolve, 190));
       signal.throwIfAborted();
     }
@@ -176,6 +207,7 @@ export function browserExecutor(scope: Scope, signal: AbortSignal, policy: Polic
       case 'ask': return { answer };
       case 'todos': return { updated: true };
       case 'tabs': return tabs(action);
+      case 'read_pages': return readPages(reading, scope.windowId, taskId, signal, action.query);
       case 'wait':
         await new Promise<void>((resolve, reject) => {
           const timer = setTimeout(resolve, action.ms);
@@ -205,11 +237,12 @@ export function browserExecutor(scope: Scope, signal: AbortSignal, policy: Polic
     }
   }
 
-  async function observe(detail: PageDetail) {
-    let currentPage = await page({ tool: 'observe', detail });
+  async function observe(detail: PageDetail, level?: ReadLevel) {
+    const request = { tool: 'observe' as const, detail, ...(level && { level }) };
+    let currentPage = await page(request);
     for (let wait = 400; 'limited' in currentPage && wait <= 1600; wait *= 2) {
       await new Promise(resolve => setTimeout(resolve, wait));
-      currentPage = await page({ tool: 'observe', detail });
+      currentPage = await page(request);
     }
     return { origin, currentPage };
   }

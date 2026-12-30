@@ -3,9 +3,11 @@ import { createRoot } from 'react-dom/client';
 import { getAssistantVisibility, setAssistantVisibility } from '../../src/settings/assistant-visibility';
 import { ProviderSettingsForm } from './ProviderSettingsForm';
 import { AssistantSettings } from './AssistantSettings';
+import { SkillSettings } from './SkillSettings';
 import { MemorySettings } from './MemorySettings';
 import { DocumentSettings } from './DocumentSettings';
 import { Grant } from './Grant';
+import type { Access } from '../../src/settings/browser-context';
 import { Permissions } from '../popup/Permissions';
 import { Reminders } from './Reminders';
 import './style.css';
@@ -18,7 +20,7 @@ function Settings() {
 
   useEffect(() => {
     if (location.hash.startsWith('#documents')) document.getElementById('documents')?.scrollIntoView({ behavior: 'instant' });
-    const sections = ['providers', 'stt', 'assistant', 'memories', 'documents', 'general'];
+    const sections = ['providers', 'stt', 'assistant', 'skills', 'memories', 'documents', 'general'];
     const update = () => {
       const current = sections.filter(id => (document.getElementById(id)?.getBoundingClientRect().top ?? Infinity) <= 130);
       setActive(window.scrollY + innerHeight >= document.documentElement.scrollHeight - 1 ? 'general' : current.at(-1) ?? 'providers');
@@ -50,7 +52,7 @@ function Settings() {
       <aside>
         <div className="brand"><img src="/icons/blob-48.png" width="36" height="36" alt="" />OpenTabs</div>
         <nav aria-label="Settings">
-          {Object.entries({ providers: 'Providers', stt: 'Voice', assistant: 'Assistant', memories: 'Memories', documents: 'Documents', general: 'General' })
+          {Object.entries({ providers: 'Providers', stt: 'Voice', assistant: 'Assistant', skills: 'Skills', memories: 'Memories', documents: 'Documents', general: 'General' })
             .map(([id, label]) => <a key={id} href={`#${id}`} aria-current={active === id ? 'location' : undefined}
               onClick={() => setActive(id)}>{label}</a>)}
         </nav>
@@ -59,6 +61,7 @@ function Settings() {
         <h1>Settings</h1>
         <div id="providers"><ProviderSettingsForm /></div>
         <div id="assistant"><AssistantSettings /></div>
+        <div id="skills"><SkillSettings /></div>
         <div id="memories"><MemorySettings /></div>
         <div id="documents"><DocumentSettings /></div>
         <section id="general">
@@ -81,5 +84,7 @@ const root = document.getElementById('root');
 if (!root) {
   throw new Error('OpenTabs settings root is missing.');
 }
-createRoot(root).render(/^#grant-(page|tabs)$/.test(location.hash)
-  ? <Grant tabs={location.hash === '#grant-tabs'} /> : <Settings />);
+const [, kind, site] = /^#grant-(page|tabs|sites|screen)(?:\/(.+))?$/.exec(location.hash) ?? [];
+const origin = site && decodeURIComponent(site);
+createRoot(root).render(kind
+  ? <Grant kind={kind as Access} site={origin && /^https?:/.test(origin) && URL.canParse(origin) ? origin : undefined} /> : <Settings />);

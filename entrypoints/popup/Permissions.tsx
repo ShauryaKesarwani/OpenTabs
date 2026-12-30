@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { browser } from 'wxt/browser';
 import { getShortcutSite, toggleShortcut } from './shortcut-site';
-import { canShareContext, requestContextPermission } from '../../src/settings/browser-context';
+import { canShareContext, everywhere as allSites, requestContextPermission } from '../../src/settings/browser-context';
 import { defaultShortcut, readShortcut, shortcutHint } from '../../src/settings/shortcut';
 import { webAccess } from '../../src/settings/site-access';
 
@@ -47,8 +47,8 @@ export function Permissions() {
   return (
     <section aria-label="Optional access">
       <button className={everywhere ? '' : 'primary'} disabled={busy || everywhere === undefined} onClick={() => void change(async () => {
-        const changed = everywhere ? await browser.permissions.remove(webAccess)
-          : await browser.permissions.request({ ...webAccess, ...tabsPermission });
+        const changed = everywhere ? await browser.permissions.remove({ origins: [...webAccess.origins, ...allSites.origins] })
+          : await browser.permissions.request({ ...allSites, ...tabsPermission });
         setEverywhere(await browser.permissions.contains(webAccess));
         setTabs(await browser.permissions.contains(tabsPermission));
         if (!changed) return 'Access unchanged.';

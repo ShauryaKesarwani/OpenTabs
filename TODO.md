@@ -41,7 +41,10 @@ See [PROJECT_BRIEF.md](PROJECT_BRIEF.md) for scope and acceptance checks.
 - [x] Make the shortcut changeable in Settings and apply it to open tabs.
 - [ ] Tune the end-of-speech pause and noise level with a physical microphone.
 - [ ] Add a right-click menu on pages with options that depend on the target: ask about this page, explain or translate the selection, summarize a link, search for an image, fill this field, save the selection as a preference. Send only the clicked target and route every action through the same approvals.
-- [ ] Make the character draggable and customizable. Persist position, respect reduced motion and avoid covering active fields.
+- [x] Drag and throw the character, keep its place and open panels towards the free side. Add a right-click menu with New chat, History, Model, Settings and Hide.
+- [x] Keep a voice conversation going: listen, reply aloud, listen again, with Stop and Type. Answer questions by voice.
+- [x] Warm oil-black theme, eased fades instead of springs, and full text on hover.
+- [ ] Move the character aside when it covers the active field, and offer looks to choose from.
 - [x] Show a virtual cursor, action label and target outline for typing, clicking, selecting and searching. Recheck the element after the animation.
 - [ ] Add cursor failure states and keyboard cancellation while focus is outside the panel.
 - [ ] Add reload and scoped close-tab actions with revalidation. Keep unrelated tabs untouched.
@@ -50,19 +53,36 @@ See [PROJECT_BRIEF.md](PROJECT_BRIEF.md) for scope and acceptance checks.
 - [ ] Handle SPA changes, open shadow roots, frames with explicit access, downloads and unsupported widgets. Document handoffs for protected pages, CAPTCHA and native dialogs.
 - [x] Add active-tab-only screenshot fallback with scaling, field masking, vision checks and one-time preview approval.
 
+### Cosmetic
+
+- [ ] Change the bot's characters.
+- [ ] Change the colour of the circle around the bot to green or red.
+- [ ] Add a "Customize theme" option in Settings.
+- [ ] Try showing response text or text indicating the bot's current state as a shadow behind white floating text.
+- [ ] Replace sudden text switches with smoother word-by-word filling.
+- [ ] Change the character blob's colour because it looks scary and try new styles.
+
+### Non-cosmetic
+
+- [ ] Support user prompts that need a screenshot by capturing a PNG sample from the PC.
+
 ## Agent MVP
 
 - [x] Add a bounded agent loop, typed decisions, questions, todos and deterministic mock checks.
 - [x] Checkpoint task progress and stop safely on cancellation, navigation, worker restart and stale targets.
 - [x] Verify the second local page stays untouched after interrupting the demo.
 - [x] Drive tasks in the worker across page loads, route changes and new tabs. Run ordinary steps automatically and require approval by action risk (`src/agent/policy.ts`).
-- [x] Batch tool calls, keep element-bound IDs, observe after every step and replace the 12-step limit with 60 steps and repeat detection.
+- [x] Batch tool calls, keep element-bound IDs, observe after every step and replace the 12-step limit with 120 steps and repeat detection.
 - [x] Follow overlay inputs, reformatted dates, background-window focus and loading indicators. Cover them in the DOM fixture in Chromium and Zen.
 - [x] Pause at human checks and continue once the user completes them.
-- [x] Run all 14 benchmark scenarios in Chromium and Zen 1.28b.
+- [x] Run all 17 benchmark scenarios in Chromium and Zen 1.28b.
 - [ ] Add the Zen benchmark runner (WebDriver BiDi) to the repository.
 - [ ] Verify BookMyShow showtimes and seats, and Google Flights fares in Zen, in a normal profile. The sites declined the automated test browsers.
-- [ ] Read same-origin frames and support canvas seat maps, which need coordinate clicks.
+- [x] Click by position on canvases and same-origin frames, guided by screenshots. Verify with a canvas game in the fixture.
+- [ ] Try a canvas seat map and Minesweeper with a live vision model.
+- [x] Remove site-specific flight and film code. Keep that knowledge in editable skills.
+- [x] Let the model choose read levels, read several pages in parallel, and repair or explain malformed tool calls.
+- [x] Ask for missing tab, site and screen access during a task. The native prompts still need a check in Firefox and Zen.
 - [x] Add redacted console diagnostics for provider, tool, target, route and handoff failures.
 - [x] Restrict model tool targets to compatible IDs. Run literal searches locally and verify blank and prefilled `search hello` with a hidden duplicate and a visible arrow.
 - [x] Discover labeled icon buttons and comboboxes, add targeted key actions and run native Search clicks and Enter through the same executor.
@@ -92,7 +112,10 @@ See [PROJECT_BRIEF.md](PROJECT_BRIEF.md) for scope and acceptance checks.
   - [x] Label discovered STT and TTS models with supported, unsupported or unknown.
   - [x] Add Groq Whisper and Orpheus capability defaults, speech presets for Groq, OpenAI and Gemini, and native dropdown contrast styling.
   - [x] Refresh settings with section navigation, common chat providers and custom endpoints.
-  - [ ] Verify live Groq and Gemini speech formats, key permissions and model availability. Evaluate additional Hermes-style speech choices such as ElevenLabs.
+  - [ ] Verify live Groq and Gemini speech formats, key permissions and model availability.
+  - [x] Add read-aloud choices like Hermes Agent: device voices, ElevenLabs, Gemini, Grok, Groq, Mistral, MiniMax, OpenAI and compatible or local servers, with voice, speed and a test button.
+  - [ ] Test each speech service with a real key.
+  - [ ] Replace the OpenAI speech preset before those models retire on 6 January 2027.
   - [x] Show Vision, STT and TTS badges together in settings and chat. Keep the selected chat model’s reported capabilities across reloads.
   - [x] Verify Firefox development CSS maps, demo fill and opening the document library on the local fixture.
   - [ ] Recheck reported demo and Documents failures in the affected Zen profile after refreshing the temporary extension and fixture.
@@ -113,7 +136,7 @@ See [PROJECT_BRIEF.md](PROJECT_BRIEF.md) for scope and acceptance checks.
 - [ ] Preview and approve fact extraction from résumés, transcripts and free text. Resolve duplicates and contradictions. Preserve links to source passages and let users keep or remove the source independently.
 - [ ] Build job and college application fixtures: map field labels to confirmed facts, cite evidence, ask about gaps, propose the correct file/version, verify changes and stop before submission. Test missing facts, malicious documents and incorrect file suggestions.
 - [ ] Add provider- and domain-specific sharing controls and a per-task context preview. Check consent again when a document, provider or task changes. Exclude credentials and avoid sending complete profiles or documents.
-- [x] Import preferences from ChatGPT or Claude: one prompt in a new tab, capture of the marked answer, local filtering, review, then save. Offer pasting as a fallback. Verify with a stand-in page.
+- [x] Import preferences from ChatGPT or Claude: one prompt in a new tab, capture of the marked answer, local filtering, review, then save. Offer a prompt to copy into any other assistant. Verify with a stand-in page.
 - [ ] Verify the import with signed-in ChatGPT and Claude accounts. Both page layouts can change.
 - [ ] Add import of custom instructions and supported ChatGPT/Claude export files, and review conflicts with saved notes. No unofficial live sync.
 - [ ] Measure retrieval relevance and indexing latency with large document sets. Add metadata filters and evaluate embeddings only if keyword retrieval falls short.
@@ -137,7 +160,7 @@ See [PROJECT_BRIEF.md](PROJECT_BRIEF.md) for scope and acceptance checks.
 OpenTabs is meant to be an open base that people extend for their own browser work.
 
 - [ ] Define a versioned skill format: a readable file with a name, matching sites, instructions, inputs and allowed tools. No remote code. Show it for review before install.
-- [ ] Load, enable, disable, export and share skills from Settings. Treat their text as untrusted: a skill cannot grant permissions or skip approvals.
+- [x] Write, import, export, enable and delete skills and custom instructions in Settings. A skill cannot grant permissions or skip approvals.
 - [ ] Design plugins that bundle skills and connections, with declared permissions, a version and a source. Agree on the design before building, including what store rules allow.
 - [ ] Connect to MCP servers over HTTPS as a client, with a permission per server, visible tool names, approval by risk and separate consent for page data.
 - [ ] Run approved skills in the background on a schedule or trigger, in their own tab, with a visible log, a stop control and the same approvals.

@@ -1,8 +1,8 @@
 import { useId, useRef, useState } from 'react';
 import { ChatPanel } from './ChatPanel';
 
-export function FloatingAssistant({ openVersion, demo, view, restored }: {
-  openVersion: number; demo: boolean; view?: 'new' | 'history'; restored: boolean;
+export function FloatingAssistant({ hide, openVersion, demo, view, restored }: {
+  hide: () => void; openVersion: number; demo: boolean; view?: 'new' | 'history'; restored: boolean;
 }) {
   const [manualState, setManualState] = useState({ version: openVersion, open: openVersion > 0 });
   const open = manualState.version === openVersion ? manualState.open : true;
@@ -14,6 +14,6 @@ export function FloatingAssistant({ openVersion, demo, view, restored }: {
     if (!value) character.current?.focus({ preventScroll: true });
   }
 
-  return <ChatPanel id={id} open={open} setOpen={setOpen} demo={demo} view={view} openVersion={openVersion}
+  return <ChatPanel hide={hide} id={id} open={open} setOpen={setOpen} demo={demo} view={view} openVersion={openVersion}
     restored={restored} character={character} />;
 }

@@ -26,8 +26,8 @@ export default defineContentScript({
     const root = host.attachShadow({ mode: 'closed' });
     const style = document.createElement('style');
     style.textContent = `:host{all:initial;position:fixed;right:20px;bottom:20px;z-index:2147483647;font:14px/1.45 system-ui,sans-serif}
-      div{display:flex;gap:14px;align-items:center;max-width:340px;padding:12px 12px 12px 18px;border-radius:22px;background:#14171e;color:#eef2f8;box-shadow:0 12px 40px #0007}
-      button{flex:none;font:inherit;font-weight:600;color:#eef2f8;background:#262b36;border:0;border-radius:14px;padding:7px 13px;cursor:pointer}`;
+      div{display:flex;gap:14px;align-items:center;max-width:340px;padding:12px 12px 12px 18px;border-radius:22px;background:#1b1917;color:#f4eee5;box-shadow:0 12px 40px #0007}
+      button{flex:none;font:inherit;font-weight:600;color:#f4eee5;background:#36312c;border:0;border-radius:14px;padding:7px 13px;cursor:pointer}`;
     const card = document.createElement('div');
     const status = document.createElement('span');
     status.setAttribute('role', 'status');

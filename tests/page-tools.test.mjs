@@ -19,7 +19,8 @@ test('only bounded, strict page actions are exposed to the provider', () => {
 // Runs in the controlled browser fixture below.
 async function exercise(createPageTools) {
   const run = createPageTools();
-  const read = mode => run({ tool: 'read', ...(mode && { mode }) });
+  const observe = () => run({ tool: 'observe', detail: 'balanced' });
+  const read = level => level ? run({ tool: 'read', level }) : observe();
   const find = async (label, mode) => (await read(mode)).elements.find(e => e.label === label);
   const add = html => {
     const box = document.createElement('div');
@@ -119,8 +120,31 @@ async function exercise(createPageTools) {
   out.modal = [behind.modal, behind.elements[0].label, behind.elements.slice(1).every(e => e.covered)];
   modal.remove();
 
+  // Positions reach a canvas, a plain cell and a real control, never a private field.
+  const board = add(`<canvas width="200" height="100" style="position:fixed;left:0;top:0;z-index:9"></canvas>
+    <div style="position:fixed;left:0;top:100px;width:200px;height:40px;z-index:9">Cell</div>
+    <button style="position:fixed;left:0;top:140px;width:200px;height:40px;z-index:9">Delete all</button>
+    <input type="password" style="position:fixed;left:0;top:180px;width:200px;height:40px;z-index:9">`);
+  const hits = [];
+  for (const type of ['mousedown', 'contextmenu', 'keydown']) board.addEventListener(type, e => hits.push([type, e.target.tagName, e.button]));
+  const at = top => ({ x: 50 / innerWidth * 1000, y: top / innerHeight * 1000 });
+  out.unreviewed = (await run({ tool: 'click_at', ...at(50) })).stale;
+  out.points = [];
+  for (const top of [50, 120, 160, 200]) {
+    const { label, role, risk, failed } = await run({ tool: 'describe-point', ...at(top) });
+    out.points.push(failed ? 'refused' : [label, role, risk]);
+    if (top < 150) await run({ tool: 'click_at', ...at(top), ...(top === 50 && { button: 'right' }) });
+  }
+  out.hits = hits;
+  const { layout, elements: placed, viewport } = await read('layout');
+  out.layout = [layout.find(e => e.kind === 'canvas').at.startsWith('0,0,'), !!viewport, /^#/.test(placed.find(e => e.label === 'Delete all').color)];
+  document.body.addEventListener('keydown', e => hits.push([e.key]), { once: true });
+  await run({ tool: 'press', key: 'ArrowLeft' });
+  out.pageKey = hits.at(-1);
+  board.remove();
+
   add('<p style="position:absolute;top:350vh">Far below</p>');
-  out.far = [(await read()).text.includes('Far below'), (await read('full')).text.includes('Far below'), (await read('forms')).text];
+  out.far = [(await read()).text.includes('Far below'), (await read('text')).text.includes('Far below'), (await read('controls')).text];
   out.scroll = await run({ tool: 'scroll', direction: 'down' });
   return out;
 }
@@ -168,6 +192,9 @@ test('filtered snapshot, approvals, stale handles, verified edits and clicks', {
     controls: [['Choose cabin class', 'button', false], ['Price alerts', 'button', false], ['View schedule', 'button', false],
       ['Nonstop', 'checkbox', false], ['Pay now', 'button', true], ['In shadow', 'button', false]],
     loading: [true, true], checked: true, pressed: ['kolkata', 'activated'], modal: [true, 'Close', true],
+    unreviewed: true, points: [['canvas', 'surface', 'none'], ['Cell', 'surface', 'none'], ['Delete all', 'button', 'commit'], 'refused'],
+    hits: [['mousedown', 'CANVAS', 2], ['contextmenu', 'CANVAS', 2], ['mousedown', 'DIV', 0], ['ArrowLeft']],
+    layout: [true, true, true], pageKey: ['ArrowLeft'],
     far: [false, true, ''], scroll: { scrolled: true },
   });
 });

@@ -13,7 +13,7 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 const repeats = Number(process.argv[2] ?? 3);
 assert(Number.isSafeInteger(repeats) && repeats > 0, 'Usage: node scripts/benchmark.mjs [repetitions]');
 const budgetMs = 10000;
-const [planner, cinema, flights] = await Promise.all(['benchmark', 'cinema', 'flights']
+const [planner, cinema, flights, canvas] = await Promise.all(['benchmark', 'cinema', 'flights', 'canvas']
   .map(name => readFile(`tests/fixtures/${name}.html`, 'utf8')));
 
 // Each task scripts the model: one entry per provider call, either a final answer or a batch of
@@ -21,6 +21,9 @@ const [planner, cinema, flights] = await Promise.all(['benchmark', 'cinema', 'fl
 const say = text => page => { assert.match(page.text + JSON.stringify(page.elements), text.evidence); return text.reply; };
 const answer = (reply, evidence = new RegExp(reply)) => say({ reply, evidence });
 const nextYear = month => new Date().getFullYear() + Number(new Date() > new Date(new Date().getFullYear(), month, 3));
+// The fixture canvas is a 4 by 4 board of 100 px cells below one paragraph.
+let board;
+const cell = (x, y) => ({ x: Math.round((board.left + x * 100 + 50) / board.width * 1000), y: Math.round((board.top + y * 100 + 50) / board.height * 1000) });
 const tasks = [
   { name: 'read', start: '/benchmark.html', prompt: 'What is the route number?', model: [answer('Route number: 742')] },
   // Two edits and a click in one decision.
@@ -38,10 +41,22 @@ const tasks = [
       return next;
     } },
   { name: 'search', start: '/benchmark.html', prompt: 'search hello', model: [answer('Search results')], url: /q=hello/ },
-  { name: 'site', start: '/benchmark.html', prompt: 'find flights in skyscanner for mum to kolkata',
-    model: [answer('Search results')], url: /q=skyscanner\+flights\+Mumbai\+to\+kolkata/ },
+  // Two pages load side by side in background tabs that close again.
+  { name: 'parallel', start: '/benchmark.html', prompt: 'Compare both routes.',
+    model: [[['read_pages', { links: ['http://127.0.0.1:PORT/arrival.html', 'http://127.0.0.1:PORT/benchmark.html'] }]], (page, body) => {
+      const { steps } = readContext(body);
+      assert.match(steps[0], /Arrival page.*Route number: 742/s);
+      return 'Both compared';
+    }], },
+  // Wrong names, types and extra keys. The task goes on.
+  { name: 'repair', start: '/benchmark.html', prompt: 'Set the destination to Oslo.',
+    model: [{ raw: [['hover', '{}']] }, { raw: [['type', '{"id":']] }, (page, body) => {
+      assert.match(body.messages.at(-1).content, /arguments of type were not valid JSON/);
+      return { raw: [['functions.type_text', JSON.stringify({ element: page.elements.find(e => e.label === 'Destination').id, value: 'Oslo', reason: 'asked', newTab: null })]] };
+    }, answer('Set to Oslo', /742/)],
+    actions: [['destination', 'Oslo']] },
   { name: 'flight', start: '/flights.html', prompt: 'Find flights from Mumbai to Kolkata on 2 January.',
-    model: [[['type', 'Departure', { text: `2 January ${nextYear(0)}` }], ['click', 'Search']], answer('₹7,386', /Mumbai to Kolkata, \w+, Jan 2: ₹7,386/)],
+    model: [[['type', 'Where to?', { text: 'Kolkata' }]], [['click', 'Kolkata, West Bengal']], [['type', 'Departure', { text: `2 January ${nextYear(0)}` }], ['click', 'Search']], answer('₹7,386', /Mumbai to Kolkata, \w+, Jan 2: ₹7,386/)],
     url: /flights\/search/ },
   { name: 'cinema', start: '/cinema.html', prompt: 'try to book doomsday ticket in mumbai',
     model: [[['click', 'Mumbai'], ['click', /^Avengers: Doomsday/]], [['click', 'Book tickets']], [['click', '07:15 PM']],
@@ -96,6 +111,27 @@ const tasks = [
       assert.equal(run.calls, 1);
       await control('button', 'Share once');
     }, reply: 'Layout checked' },
+  // One approval covers the pictures and moves of a whole game.
+  { name: 'game', start: '/canvas.html', prompt: 'Play this game.',
+    model: [[['screenshot', {}]], page => {
+      assert.match(page.state, /canvas/);
+      return [['click_at', cell(0, 0)], ['click_at', cell(2, 1)], ['click_at', { ...cell(3, 3), button: 'right' }], ['press', { key: 'ArrowRight' }]];
+    }, (page, body) => {
+      assert.match(body.messages.at(-1).content[1].image_url.url, /^data:image/, 'A fresh picture follows each move');
+      return 'Played';
+    }],
+    async user({ control, page, run }) {
+      await control('button', 'Share for this task');
+      while (!run.reply) { if (run.error) throw run.error; await page.waitForTimeout(20); }
+      assert.deepEqual(await page.evaluate(() => moves.filter(move => move[1] !== 'Control')), [['dig', 0, 0], ['dig', 2, 1], ['flag', 3, 3], ['key', 'ArrowRight']]);
+    } },
+  // A text-only model refuses the picture, and the task continues without it.
+  { name: 'blind', start: '/canvas.html', prompt: 'Play this game.', refuse: true,
+    model: [[['screenshot', {}]], 'refused', (page, body) => {
+      assert(!body.tools.some(tool => tool.function.name === 'screenshot'));
+      return 'I need a model that can see.';
+    }],
+    async user({ control }) { await control('button', 'Share once'); } },
 ];
 
 function completion(body, run) {
@@ -103,11 +139,14 @@ function completion(body, run) {
   const { page } = readContext(body);
   const step = run.task.model[run.calls - 1];
   assert(step, 'Unexpected provider call');
-  if (typeof step === 'function') {
-    run.reply = step(page, body);
+  let calls = step;
+  if (typeof step === 'function') calls = step(page, body);
+  if (typeof calls === 'string') {
+    run.reply = calls;
     return { role: 'assistant', content: run.reply };
   }
-  return { role: 'assistant', content: null, tool_calls: step.map(([name, target, extra], index) => {
+  if (calls.raw) return { role: 'assistant', content: null, tool_calls: calls.raw.map(([name, args]) => ({ id: 'raw', type: 'function', function: { name, arguments: args } })) };
+  return { role: 'assistant', content: null, tool_calls: calls.map(([name, target, extra], index) => {
     assert(body.tools.some(tool => tool.function.name === name), `${name} unavailable`);
     let args = target;
     if (typeof target === 'string' || target instanceof RegExp) {
@@ -116,7 +155,7 @@ function completion(body, run) {
       assert.equal(found.length, 1, `${target}: ${JSON.stringify(page.elements)}`);
       args = { id: found[0].id, ...extra };
     }
-    return { id: `call_${index}`, type: 'function', function: { name, arguments: JSON.stringify(args).replace('PORT', port) } };
+    return { id: `call_${index}`, type: 'function', function: { name, arguments: JSON.stringify(args).replaceAll('PORT', port) } };
   }) };
 }
 
@@ -131,15 +170,19 @@ const server = createServer(async (req, res) => {
     if (pathname === '/arrival.html') return html(planner.replace('Route number: 742', 'Arrival page'));
     if (pathname === '/cinema.html') return html(cinema);
     if (pathname === '/flights.html') return html(flights);
+    if (pathname === '/canvas.html') return html(canvas);
   }
   if (req.method !== 'POST' || pathname !== '/v1/chat/completions' || !active) return res.writeHead(404).end();
   const run = active;
+  let body = '';
+  req.setEncoding('utf8');
+  for await (const chunk of req) body += chunk;
+  // The chat title is asked for after the task and is not one of its steps.
+  if (JSON.parse(body).messages[0].content.startsWith('Name this conversation')) return res.writeHead(503).end();
   run.calls++;
   try {
-    let body = '';
-    req.setEncoding('utf8');
-    for await (const chunk of req) body += chunk;
     run.bytes += body.length;
+    if (run.task.refuse && body.includes('image_url')) return res.writeHead(400).end('{"error":"images are not supported"}');
     const message = completion(JSON.parse(body), run);
     res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ choices: [{ message }] }));
   } catch (error) {
@@ -198,6 +241,7 @@ async function measure(page, task) {
   await page.keyboard.down('ControlRight');
   await page.locator('opentabs-assistant').waitFor({ state: 'attached', timeout: budgetMs });
   await page.keyboard.up('ControlRight');
+  board = await page.evaluate(() => { const r = document.querySelector('canvas')?.getBoundingClientRect(); return r && { left: r.left, top: r.top, width: innerWidth, height: innerHeight }; });
   let control = await panel(page);
   await control('textarea');
   await page.keyboard.insertText(task.prompt);
@@ -223,7 +267,7 @@ async function measure(page, task) {
     control = await arrive(page, task.url);
     await control('[role=log] li:last-child p:last-child', reply, false);
     await control('button', 'History');
-    await control('button', task.prompt, false);
+    await control('button', 'Search hello', false);
     assert.equal(active.calls, 1, 'Reload must not replay the search');
   }
 }

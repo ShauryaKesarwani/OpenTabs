@@ -1,9 +1,7 @@
 import { computeAccessibleName, getRole, isDisabled } from 'dom-accessibility-api';
 import { labelRisk, type Risk } from '../agent/policy.ts';
-import { travelField } from '../agent/travel.ts';
 import type { PageAction } from '../protocol/page-tools.ts';
 import { hitTest, valueOf, type Textbox } from './input.ts';
-import { articleText } from './page-text.ts';
 
 const excluded = [
   'opentabs-assistant', 'script', 'style', 'noscript', 'template', 'iframe', 'object',
@@ -158,6 +156,22 @@ export function covered(element: HTMLElement) {
   return !parent || parent === document.body || !parent.contains(hit);
 }
 
+// Positions use the same 0 to 1000 scale as click_at.
+function place(element: Element) {
+  const { left, top, width, height } = element.getBoundingClientRect();
+  return [left / innerWidth, top / innerHeight, width / innerWidth, height / innerHeight].map(n => Math.round(n * 1000)).join(',');
+}
+const hex = (color: string) => {
+  const [r, g, b, alpha = '1'] = color.match(/[\d.]+/g) ?? [];
+  return b === undefined || Number(alpha) < .1 ? undefined : `#${[r, g, b].map(n => Math.round(Number(n)).toString(16).padStart(2, '0')).join('')}`;
+};
+function appearance(element: Element) {
+  const style = getComputedStyle(element);
+  const background = hex(style.backgroundColor);
+  return { at: place(element), color: hex(style.color), ...(background && { background }),
+    font: `${Math.round(parseFloat(style.fontSize))}px${Number(style.fontWeight) >= 600 ? ' bold' : ''}` };
+}
+
 type PageRead = { text: string; elements: Listed[] } & Record<string, unknown>;
 type Listed = { id: string; role: Target['role']; label: string } & Record<string, unknown>;
 
@@ -165,7 +179,7 @@ type Listed = { id: string; role: Target['role']; label: string } & Record<strin
 function findOnPage(handles: Map<string, Target>, idOf: (element: Element) => string, edited: WeakSet<Element>, query: string): PageRead {
   const words = query.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
   const score = (text: string) => { const low = text.toLowerCase(); return words.filter(word => low.includes(word)).length; };
-  const { elements } = readContext(handles, idOf, edited, { mode: 'interactive', detail: 'full' });
+  const { elements } = readContext(handles, idOf, edited, { level: 'controls', detail: 'full' });
   const passages: { text: string; score: number }[] = [];
   let block = '';
   const flush = () => { if (score(block)) passages.push({ text: block.slice(0, 300), score: score(block) }); block = ''; };
@@ -190,14 +204,20 @@ function findOnPage(handles: Map<string, Target>, idOf: (element: Element) => st
 
 // Element-bound IDs stay valid across reads, so a planned sequence survives a refresh.
 export function readContext(handles: Map<string, Target>, idOf: (element: Element) => string,
-  edited: WeakSet<Element>, { mode = 'viewport', offset = 0, detail = 'balanced', query }: Reading = {}): PageRead {
+  edited: WeakSet<Element>, { level, offset = 0, detail = 'balanced', query }: Reading = {}): PageRead {
   if (query) return findOnPage(handles, idOf, edited, query);
-  const { controls: maxElements, text: textLimit } = details[detail];
-  const controls = ['viewport','interactive','forms'].includes(mode);
-  const prose = mode !== 'interactive' && mode !== 'forms';
-  const whole = mode === 'article' || mode === 'full';
+  // Asking for the controls or layout means the observation was too small.
+  const { controls: maxElements, text: textLimit } = details[level ? 'full' : detail];
+  const controls = level !== 'text';
+  const prose = level !== 'controls';
+  const whole = level === 'text';
+  const layout = level === 'layout';
+  const main = whole ? document.querySelector('main,[role=main],article') : undefined;
+  const focusMain = !!main && (main as HTMLElement).innerText.length > 600;
   const modal = [...document.querySelectorAll('[aria-modal="true" i],dialog[open]')].some(e => visible(e));
-  const area = whole || mode === 'interactive' || mode === 'forms' ? 'page' : modal ? 'viewport' : 'near';
+  const area = whole || level === 'controls' ? 'page' : modal || layout ? 'viewport' : 'near';
+  const surfaces: Record<string, unknown>[] = [];
+  let frame: string | undefined;
   const blocks: string[] = [];
   let size = 0;
   let optionBudget = 60;
@@ -217,16 +237,20 @@ export function readContext(handles: Map<string, Target>, idOf: (element: Elemen
       if (!prose || size >= (whole ? 200_000 : offset + textLimit + 1) || !node.parentElement) continue;
       const holder = node.parentElement;
       // Listed controls already carry this text.
-      if (holder.closest(`input,textarea,button,label,select,svg,${editable}`) || (mode === 'viewport' && parent?.contains(holder))) continue;
-      if (mode === 'article' && holder.closest('nav,aside,footer,[role=navigation]')) continue;
+      if (holder.closest(`input,textarea,button,label,select,svg,${editable}`) || (!level && parent?.contains(holder))) continue;
+      if (whole && focusMain && holder.closest('nav,aside,footer,[role=navigation]')) continue;
       const part = compact(node.data.slice(0, 200_000 - size));
       if (part && !sensitive.test(part) && visible(holder, area)) {
         blocks.push(part);
         size += part.length + 1;
+        if (layout && surfaces.length < 60) surfaces.push({ kind: 'text', label: part.slice(0, 100), ...appearance(holder) });
       }
       continue;
     }
     if (!controls) continue;
+    if (node.matches('canvas,img,video,svg') && layout && surfaces.length < 60 && node.getBoundingClientRect().width > 40 && visible(node)) {
+      surfaces.push({ kind: node.tagName.toLowerCase(), label: compact(node.getAttribute('alt') || node.ariaLabel || '').slice(0, 100), at: place(node) });
+    }
     if (node instanceof HTMLInputElement && node.type === 'file') {
       const label = compact(node.labels?.[0]?.innerText || node.ariaLabel || 'File upload');
       if (uploads.length + occupiedUploads.length < 10 && visible(node, area) && !node.disabled && !sensitive.test(label)) {
@@ -236,7 +260,7 @@ export function readContext(handles: Map<string, Target>, idOf: (element: Elemen
     }
     if (parent?.contains(node) && !node.matches(interactive)) continue;
     const target = inspectTarget(node, area);
-    if (!target || (mode === 'forms' && !['textbox','select','checkbox'].includes(target.role))) continue;
+    if (!target) continue;
     // A cell and the button that fills it are one control.
     if (parent?.contains(node) && lastLabel === target.label) continue;
     parent = node;
@@ -254,7 +278,7 @@ export function readContext(handles: Map<string, Target>, idOf: (element: Elemen
     const url = target.href && new URL(target.href);
     const { element } = target;
     // Report values only where the task needs them: route/search fields and this task's own edits.
-    const reveal = target.role === 'textbox' && (edited.has(element) || target.search || !!travelField(target.label));
+    const reveal = target.role === 'textbox' && (edited.has(element) || target.search || searchLike.test(target.label));
     const item: Listed = { id, role: target.role, label: target.label,
       ...(url && url.origin !== location.origin && { url: `${url.origin}${url.pathname}`.slice(0, 120) }),
       ...(target.option && { option: true }), ...(target.combo && { combo: true }), ...(target.search && { search: true }),
@@ -263,7 +287,7 @@ export function readContext(handles: Map<string, Target>, idOf: (element: Elemen
       ...(target.role === 'checkbox' && { checked: target.original === 'true' }),
       ...(element instanceof HTMLInputElement && element.type === 'date' && { format: 'YYYY-MM-DD' }),
       ...(element.ariaExpanded === 'true' && { expanded: true }), ...(element.ariaSelected === 'true' && { selected: true }),
-      ...(target.risk === 'commit' && { needsApproval: true }) };
+      ...(target.risk === 'commit' && { needsApproval: true }), ...(layout && appearance(target.point)) };
     const blocked = covered(target.point);
     if (blocked) item.covered = true;
     (blocked ? hidden : visible(target.point) ? shown : later).push(item);
@@ -273,7 +297,14 @@ export function readContext(handles: Map<string, Target>, idOf: (element: Elemen
   const listed = new Set(elements.map(e => e.id));
   for (const id of handles.keys()) if (!listed.has(id)) handles.delete(id);
   const omitted = skipped + shown.length + later.length + hidden.length - elements.length;
-  const source = mode === 'article' ? articleText(blocks) : blocks.join(' ');
+  const source = blocks.join(' ');
+  for (const element of document.querySelectorAll('iframe')) {
+    const rect = element.getBoundingClientRect();
+    if (rect.width * rect.height < innerWidth * innerHeight / 5 || !visible(element) || !/^https?:/.test(element.src)) continue;
+    const { origin, pathname } = new URL(element.src);
+    frame ??= `${origin}${pathname}`.slice(0, 160);
+  }
+  const canvas = !layout && [...document.querySelectorAll('canvas')].some(e => visible(e) && e.clientWidth * e.clientHeight > innerWidth * innerHeight / 12);
   const limit = whole ? 4000 : textLimit;
   const text = source.slice(offset, offset + limit);
   const captcha = challenge.test(text) || location.pathname.startsWith('/sorry/') ||
@@ -282,8 +313,9 @@ export function readContext(handles: Map<string, Target>, idOf: (element: Elemen
   return { title: document.title.slice(0, 120), path: location.pathname.slice(0, 160), text, elements,
     ...(modal && { modal: true }), ...(captcha && { captcha: true }), ...(loading() && { loading: true }), ...(omitted > 0 && { omittedControls: omitted }),
     ...(source.length > offset + limit && { nextOffset: offset + limit }),
-    ...(scrollY + innerHeight * 2 < document.documentElement.scrollHeight && mode === 'viewport' && { moreBelow: true }),
+    ...(scrollY + innerHeight * 2 < document.documentElement.scrollHeight && !whole && { moreBelow: true }),
+    ...(canvas && { canvas: true }), ...(frame && { frame }), ...(layout && { layout: surfaces, viewport: `${innerWidth}x${innerHeight}` }),
     ...(uploads.length && { uploads }), ...(occupiedUploads.length && { occupiedUploads }),
-    ...(!text && !elements.length && !uploads.length && !occupiedUploads.length &&
+    ...(!text && !elements.length && !canvas && !frame && !uploads.length && !occupiedUploads.length &&
       { limited: 'Nothing readable yet. The page may still be loading, or uses frames or canvas.' }) };
 }

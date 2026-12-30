@@ -38,7 +38,7 @@ export async function previewScreen(scope: Scope, signal: AbortSignal) {
     const ctx = canvas.getContext('2d')!;
     ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
     ctx.scale(canvas.width / before.width, canvas.height / before.height);
-    ctx.fillStyle = '#26334b';
+    ctx.fillStyle = '#36312c';
     for (const [x, y, w, h] of before.masks) ctx.fillRect(x - 4, y - 4, w + 8, h + 8);
     const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: .78 });
     if (blob.size > 1000000 || blob.type !== 'image/jpeg') throw Error('Image too large');
