@@ -21,17 +21,19 @@ export function ImportPreferences({ onSaved }: { onSaved: () => void }) {
   }
 
   useEffect(() => {
-    async function load() {
+    async function load(showReview: boolean) {
       const saved = await browser.storage.session.get(['importReview', 'importJob']);
       const job = saved.importJob as { until: number } | null | undefined;
       setWaiting(!!job && job.until > Date.now());
       const found = importReview.safeParse(saved.importReview).data;
       if (!found) return;
       review(found.items, found.source);
-      document.getElementById('memories')?.scrollIntoView();
+      if (showReview) document.getElementById('import-preferences')?.scrollIntoView();
     }
-    const changed = (changes: Record<string, unknown>) => { if (changes.importReview || changes.importJob) void load(); };
-    void load();
+    const changed = (changes: Record<string, unknown>) => {
+      if (changes.importReview || changes.importJob) void load(!!changes.importReview);
+    };
+    void load(!location.hash);
     browser.storage.session.onChanged.addListener(changed);
     return () => browser.storage.session.onChanged.removeListener(changed);
   }, []);
@@ -68,7 +70,7 @@ export function ImportPreferences({ onSaved }: { onSaved: () => void }) {
     } catch { setStatus('Could not save. Check learning and site settings.'); }
   }
 
-  return <div className="import">
+  return <div id="import-preferences" className="import">
     <h3>Bring your preferences</h3>
     {items?.length ? <>
       <p>Keep what is right. You can edit any line.</p>
@@ -91,7 +93,7 @@ export function ImportPreferences({ onSaved }: { onSaved: () => void }) {
         void browser.runtime.sendMessage({ type: 'import-cancel' });
       }}>Cancel import</button></div>
     </> : <>
-      <p>Ask an assistant that already knows you. OpenTabs opens a chat there, sends one prompt, reads that one answer and shows it here first.</p>
+      <p>The browser asks for access to the selected assistant’s site. OpenTabs opens a chat there, sends one prompt, and brings its answer here for review.</p>
       <div className="row">
         {(Object.keys(importSources) as ImportSource[]).map(source => <button type="button" className="primary" key={source}
           onClick={() => void start(source)}>Import from {importSources[source].name}</button>)}

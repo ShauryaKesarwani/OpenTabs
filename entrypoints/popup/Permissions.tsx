@@ -7,7 +7,7 @@ import { webAccess } from '../../src/settings/site-access';
 
 const tabsPermission = { permissions: ['tabs' as const] };
 
-export function Permissions() {
+export function Permissions({ openAfterGrant = true }: { openAfterGrant?: boolean }) {
   const [site, setSite] = useState<Awaited<ReturnType<typeof getShortcutSite>>>();
   const [tabs, setTabs] = useState<boolean>();
   const [everywhere, setEverywhere] = useState<boolean>();
@@ -46,6 +46,8 @@ export function Permissions() {
 
   return (
     <section aria-label="Optional access">
+      <p>{everywhere ? `${shortcut} OpenTabs on any regular website.`
+        : 'The browser asks for access to regular websites and open tab titles. This enables the shortcut across sites, lets tasks follow links and tabs, and lets OpenTabs find tabs by title.'}</p>
       <button className={everywhere ? '' : 'primary'} disabled={busy || everywhere === undefined} onClick={() => void change(async () => {
         const changed = everywhere ? await browser.permissions.remove({ origins: [...webAccess.origins, ...allSites.origins] })
           : await browser.permissions.request({ ...allSites, ...tabsPermission });
@@ -53,27 +55,29 @@ export function Permissions() {
         setTabs(await browser.permissions.contains(tabsPermission));
         if (!changed) return 'Access unchanged.';
         if (everywhere) return 'All-site access removed. Reload open pages to apply.';
-        const launched = await browser.runtime.sendMessage({ type: 'launch-assistant' });
-        if (launched?.opened) window.close();
+        if (openAfterGrant) {
+          const launched = await browser.runtime.sendMessage({ type: 'launch-assistant' });
+          if (launched?.opened) window.close();
+        }
         return 'Ready on regular websites.';
-      })}>{everywhere ? 'Remove all-site access' : 'Enable across sites & open'}</button>
-      <p>{everywhere ? `${shortcut} OpenTabs on any regular website.` : `One step for every regular website: ${shortcut.toLowerCase()}, follow tasks across tabs and search tab titles.`}</p>
+      })}>{everywhere ? 'Remove all-site access' : openAfterGrant ? 'Enable across sites & open' : 'Allow access across sites'}</button>
       <details><summary>Individual permissions</summary>
       {everywhere ? null : site === 'fixture' ? <p>Shortcut active on this fixture.</p> : site ? (
-        <button disabled={busy} onClick={() => void change(async () => {
+        <><p>Site access lets the OpenTabs shortcut run on {site.site}.</p><button disabled={busy} onClick={() => void change(async () => {
           const message = await toggleShortcut(site);
           setSite(await getShortcutSite());
           return message;
         })}>
           {site.enabled ? 'Disable' : 'Enable'} shortcut on {site.site}
-        </button>
-      ) : <p>Site shortcuts require a regular web page.</p>}
-      <p>Browser tasks can include up to 10 recent loaded tab titles and sites. Search other tabs on demand.</p>
-      {needsConsent && <button disabled={busy} onClick={() => void change(async () => {
+        </button></>
+      ) : <p>To allow the shortcut for one site, open the toolbar popup while you’re on that site.</p>}
+      {needsConsent && <><p>Firefox asks to let the selected provider receive page content and browsing activity when you opt in to browser tools for a chat.</p>
+        <button disabled={busy} onClick={() => void change(async () => {
         const allowed = await requestContextPermission();
         setNeedsConsent(!allowed);
         return allowed ? 'Browser context enabled for opted-in tasks.' : 'Access declined.';
-      })}>Allow page and browsing data for browser tools</button>}
+      })}>Allow page and browsing data for browser tools</button></>}
+      <p>Tab access lets OpenTabs search your open tabs and include up to 10 recent loaded tab titles and sites in browser tasks.</p>
       <button disabled={busy || tabs === undefined} onClick={() => void change(toggleTabs)}>
         {tabs ? 'Revoke tab access' : 'Grant tab access'}
       </button>

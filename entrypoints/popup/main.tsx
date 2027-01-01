@@ -6,6 +6,7 @@ import { themePage } from '../../src/settings/theme';
 import './style.css';
 import { Permissions } from './Permissions';
 import { webAccess } from '../../src/settings/site-access';
+import { onboardingCursorKey } from '../../src/settings/onboarding';
 
 themePage();
 const root = document.getElementById('root');
@@ -28,9 +29,11 @@ function Popup() {
 
   useEffect(() => {
     // Keep the setup menu for first use and restricted pages.
-    void browser.permissions.contains(webAccess).then(allowed => {
-      if (allowed) void launchAssistant();
-    });
+    void Promise.all([browser.permissions.contains(webAccess), browser.storage.local.get(onboardingCursorKey)])
+      .then(([allowed, saved]) => {
+        const step = saved[onboardingCursorKey];
+        if (allowed && (step === undefined || step === 'summary')) void launchAssistant();
+      }).catch(() => {});
   }, []);
 
   async function launchAssistant(view?: 'new' | 'history') {
@@ -67,6 +70,10 @@ function Popup() {
         <button type="button" onClick={() => void launchAssistant('history')}>History</button>
         <button type="button" onClick={() => void browser.runtime.openOptionsPage()}>Settings</button>
       </div>
+      <button type="button" onClick={() => {
+        void browser.tabs.create({ url: `${browser.runtime.getURL('/options.html')}#onboarding` })
+          .catch(() => setLaunchStatus('Could not open the setup guide. Try again.'));
+      }}>Setup guide</button>
       {launchStatus && <p role="status">{launchStatus}</p>}
       <Permissions />
       <button type="button" className="text" onClick={checkBackground} disabled={status === 'checking'}>Check background</button>

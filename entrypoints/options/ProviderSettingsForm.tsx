@@ -128,7 +128,10 @@ export function ProviderSettingsForm() {
           <p className="text-sm">Model lists are supplied by the endpoint and may include models for other capabilities. You can type any model ID. API keys are stored in this browser profile without extra encryption.</p>
           <div className="save-row">
             <button type="submit" className="primary">Save providers</button>
-            <p role="status">{status}</p>
+            <div>
+              <p>Saving may ask for browser access to the configured endpoints for chat and speech requests.</p>
+              <p role="status">{status}</p>
+            </div>
           </div>
         </fieldset>
       </form>
