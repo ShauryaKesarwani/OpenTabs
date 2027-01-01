@@ -495,7 +495,7 @@ export function ChatPanel({ hide, id, open, setOpen, demo, view, openVersion, re
           <p className="asks">Unfinished task</p>
           <strong>{offer.redirected ? `Destination changed. Continue on ${location.origin}?` : 'Continue on this page?'}</strong>
           <p>{offer.goal}</p>
-          <p className="quiet">Resume shares this page and up to 10 permitted recent tabs with {new URL(provider.baseUrl).hostname}.</p>
+          <p className="quiet">Resume shares this page and up to nine other permitted, recently used tabs with {new URL(provider.baseUrl).hostname}.</p>
           <div className="choices">
             <button type="button" className="button primary" onClick={event => {
               if (!event.nativeEvent.isTrusted || active.current) return;
@@ -527,7 +527,7 @@ export function ChatPanel({ hide, id, open, setOpen, demo, view, openVersion, re
           <div className="tools">
             {open && <DocumentButton onError={setError} />}
             {provider && <button type="button" className="switch" aria-pressed={browserMode} disabled={loadingProvider}
-              title={browserMode ? `Sends this page and up to 10 permitted recent tabs to ${new URL(provider.baseUrl).hostname}` : 'Page and tab tools are off'}
+              title={browserMode ? `Sends this page and up to nine other permitted, recently used tabs to ${new URL(provider.baseUrl).hostname}` : 'Page and tab tools are off'}
               onClick={() => {
                 setBrowserMode(!browserMode);
                 void browser.storage.local.set({ chatOnly: browserMode })

@@ -77,7 +77,7 @@ export function Permissions({ openAfterGrant = true }: { openAfterGrant?: boolea
         setNeedsConsent(!allowed);
         return allowed ? 'Browser context enabled for opted-in tasks.' : 'Access declined.';
       })}>Allow page and browsing data for browser tools</button></>}
-      <p>Tab access lets OpenTabs search your open tabs and include up to 10 recent loaded tab titles and sites in browser tasks.</p>
+      <p>Tab access lets OpenTabs search your open tabs and include titles and sites of up to nine other recently used, loaded tabs in browser tasks.</p>
       <button disabled={busy || tabs === undefined} onClick={() => void change(toggleTabs)}>
         {tabs ? 'Revoke tab access' : 'Grant tab access'}
       </button>
