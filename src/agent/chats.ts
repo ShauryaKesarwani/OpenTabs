@@ -90,7 +90,9 @@ async function update(data: Change, tabId: number) {
     const previous = stored.find(item => item.scope === scope && item.id === id);
     const input = change.messages.at(-2);
     const completed = change.messages.at(-1)?.role === 'assistant' && input?.role === 'user';
-    const review = completed && data.turn ? await reviewTurn(data.turn, input.content, previous) : undefined;
+    // Follow-up choices may be model-generated. Only the original user request
+    // is evidence, even when a selected option later appears as a user message.
+    const review = completed && data.turn ? await reviewTurn(data.turn, previous) : undefined;
     learned = review?.learned ?? 0;
     const { epoch, cues } = (completed ? review : previous) ?? {};
     kept.unshift({ ...change, title: previous?.title ?? localTitle(change.messages[0]!.content), ...(previous?.named && { named: true }), updated: Date.now(), scope, ...(epoch && { epoch }), cues });

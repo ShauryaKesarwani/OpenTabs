@@ -11,7 +11,8 @@ import { contextWindow } from './model-catalog';
 import { contextUsage } from './usage';
 import { trace } from '../agent/diagnostics';
 
-export function agentProvider(settings: ProviderSettings): Decide {
+export function agentProvider(settings: ProviderSettings, recheckKnowledge: () => Promise<void>): Decide {
+  let sent = false;
   return async (context, signal) => {
     if (!await browser.permissions.contains({ origins: [providerPermission(settings.baseUrl)] })) {
       throw new Error('Provider permission missing');
@@ -53,6 +54,8 @@ export function agentProvider(settings: ProviderSettings): Decide {
     const started = Date.now();
     let response: Response;
     for (let attempt = 1; ; attempt++) {
+      if (sent) await recheckKnowledge();
+      sent = true;
       const budget = reserveTokens(context.reservedTokens ?? 0, serialized, window, image);
       context.reservedTokens = budget.used;
       body = JSON.stringify({ ...payload, ...outputLimit(settings.baseUrl, budget.output) });

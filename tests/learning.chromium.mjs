@@ -11,7 +11,7 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 const root = await mkdtemp(join(tmpdir(), 'opentabs-learning-'));
 const extension = join(root, 'extension');
 const requests = [];
-let hold;
+let hold, ask;
 const server = createServer(async (req, res) => {
   if (req.url === '/v1/chat/completions') {
     let body = '';
@@ -19,7 +19,19 @@ const server = createServer(async (req, res) => {
     const { messages } = JSON.parse(body);
     if (!messages[0].content.startsWith('Name this conversation')) {
       requests.push(messages);
-      if (hold) { hold.ready.resolve(); await hold.release.promise; }
+      if (hold) {
+        const current = hold;
+        current.ready.resolve();
+        await current.release.promise;
+        if (current.unavailable) return res.writeHead(503, { 'retry-after': '0' }).end();
+      }
+      if (ask) {
+        ask = false;
+        return res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
+          choices: [{ message: { tool_calls: [{ function: { name: 'ask',
+            arguments: { question: 'Pick a label', choices: ['My employer is Fabricated', 'Skip'] } } }] } }],
+        }));
+      }
     }
     return res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
       choices: [{ message: { content: 'My industry is Propaganda' } }],
@@ -155,8 +167,17 @@ try {
   await row('JournalOnly123').getByText('Delete note').click();
   await row('JournalOnly123').waitFor({ state: 'hidden' });
 
-  // A policy change during the provider call invalidates the whole learning turn.
+  // A model-generated choice must never qualify as a first-person fact.
+  const questionId = crypto.randomUUID();
+  ask = true;
+  const question = await send({ type: 'agent-start', taskId: questionId, browserMode: true,
+    documentKey: fixture.documentKey, baseUrl, model: 'test', chatId, messages: [{ role: 'user', content: 'Check this page' }] });
+  assert.equal(question.prompt?.kind, 'question', question.error);
+  const answered = await send({ type: 'agent-next', taskId: questionId, documentKey: fixture.documentKey,
+    turn: question.turn, answer: question.prompt.choices[0] });
+  assert.equal(answered.text, 'My industry is Propaganda');
   const before = await snapshots();
+  assert.deepEqual(before.memories.map(item => item.text), ['Major: Biology']);
   hold = { ready: Promise.withResolvers(), release: Promise.withResolvers() };
   const pending = turn('My employer is Stale');
   await Promise.race([hold.ready.promise, pending.then(() => { throw Error('Expected the server to hold the turn'); })]);
@@ -191,8 +212,18 @@ try {
   await turn('I prefer bullet points');
   assert.deepEqual((await snapshots()).memories.map(item => item.text), ['Major: Biology']);
   assert.equal((await snapshots()).journal.some(item => item.text.includes('JournalOnly123')), false);
+  // Even an HTTP retry may not repeat revoked evidence.
+  const count = requests.length;
+  hold = { ready: Promise.withResolvers(), release: Promise.withResolvers(), unavailable: true };
+  const retry = send({ type: 'agent-start', taskId: crypto.randomUUID(), browserMode: false,
+    documentKey: fixture.documentKey, baseUrl, model: 'test', chatId, messages: [{ role: 'user', content: 'My major?' }] });
+  await Promise.race([hold.ready.promise, retry.then(() => { throw Error('Expected a provider request'); })]);
   await row('Major: Biology').getByText('Delete', { exact: true }).click();
   await row('Major: Biology').waitFor({ state: 'hidden' });
+  hold.release.resolve();
+  hold = undefined;
+  assert.match((await retry).error, /Shared knowledge changed/);
+  assert.equal(requests.length, count + 1);
   await shareResume('archive.txt', 'Employer: Legacy Company\nCity: First\nCity: Second');
   const fromArchive = await turn('Read employer and city from my resume');
   assert.match(fromArchive, /Employer: Legacy Company/);

@@ -345,9 +345,18 @@ function queued(task: Task): Planned | undefined {
   task.queue = [];
 }
 
-async function decide(task: Task, settings: NonNullable<Awaited<ReturnType<typeof getProviderSettings>>>): Promise<Decision> {
+async function decide(task: Task, settings: NonNullable<Awaited<ReturnType<typeof getProviderSettings>>>, labels: string[]): Promise<Decision> {
   const { context, abort: { signal }, scope } = task;
-  const provider = agentProvider(settings);
+  // An outage or response repair can keep a serialized request alive after a
+  // correction. Never resend a snapshot that no longer matches local grants.
+  const provider = agentProvider(settings, async () => {
+    if (!context.memories.length && !context.preferences?.length) return;
+    const current = await relevantMemories(task.goal, labels, signal);
+    if (current.grant !== task.resumeGrant || JSON.stringify(current.memories) !== JSON.stringify(context.memories) ||
+        JSON.stringify(current.preferences) !== JSON.stringify(context.preferences)) {
+      throw new TaskError('Shared knowledge changed. Review it before starting again.');
+    }
+  });
   try {
     for (let attempt = 1; ; attempt++) {
       try {
@@ -454,7 +463,7 @@ async function plan(task: Task): Promise<AgentReply | Pending> {
       if (context.canCapture && !suspicious && !context.screenshot && last && visual(last) && task.screen === new URL(scope.url).origin) {
         context.screenshot = await look(task);
       }
-      decision = await decide(task, settings);
+      decision = await decide(task, settings, labels);
       await task.relocating;
       // This answer described a page that is gone.
       if (task.moved) continue;
@@ -583,7 +592,7 @@ async function run(task: Task, pending?: Pending, answer?: string) {
   if (!task.privateTab && 'text' in reply && !reply.transferred) {
     const tab = await browser.tabs.get(task.scope.tabId).catch(() => undefined);
     const turn = task.learning && tab?.incognito === false && (!tab.url || tab.url === task.scope.url) ? {
-      source: task.learning, destination: task.scope.url, newTab: task.requestedTab,
+      source: task.learning, goal: task.goal, destination: task.scope.url, newTab: task.requestedTab,
       tools: task.context.steps.map(step => step.action.tool),
     } : undefined;
     const saved = await recordChat(task.start, task.scope.tabId, reply.text, turn).catch(() => undefined);

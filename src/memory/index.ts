@@ -26,6 +26,7 @@ type Cue = ReturnType<typeof signals>;
 export type Review = { epoch?: string; cues?: Cue[] };
 export interface Turn {
   source: LearningScope;
+  goal: string;
   destination: string;
   tools: string[];
   newTab?: string;
@@ -33,16 +34,16 @@ export interface Turn {
 
 // Only the worker calls this with a completed user turn. Suggestions, deduplication,
 // suppression and optional activity are committed together. Never mine History.
-export function reviewTurn(turn: Turn, input: string, previous?: Review) {
+export function reviewTurn(turn: Turn, previous?: Review) {
   return learnIfAllowed(turn.source, turn.destination, async policy => {
     if (turn.newTab && !permits(policy, { ...turn.source, url: turn.newTab })) return;
     const epoch = policy.revision;
     const cues = policy.preferences && previous?.epoch === epoch ? [...previous.cues ?? []] : [];
     const notes: Memory[] = [];
-    const fact = policy.facts && statedFact(input);
+    const fact = policy.facts && statedFact(turn.goal);
     if (fact) notes.push({ ...createMemory(fact), source: 'chat-fact' });
     if (policy.preferences) {
-      cues.push(signals(input));
+      cues.push(signals(turn.goal));
       if (cues.length >= policy.interval) {
         for (const { note, count } of candidates(cues, policy.interval)) {
           notes.push({ ...createMemory(note), category: 'PREFERENCES', source: 'learned',

@@ -1,5 +1,6 @@
 import { browser } from 'wxt/browser';
 import { z } from '../protocol/schema';
+import { withLearningLock } from './learning';
 import { pageDetails, type PageDetail } from '../agent/compact';
 
 export async function getPageDetail(): Promise<PageDetail> {
@@ -9,8 +10,10 @@ export async function getPageDetail(): Promise<PageDetail> {
 
 // On unless the user turned it off (null). Matching runs locally and notes stay private until shared.
 export async function enableLearningByDefault() {
-  const { learningEpoch } = await browser.storage.local.get('learningEpoch');
-  if (learningEpoch === undefined) await browser.storage.local.set({ learningEpoch: crypto.randomUUID() });
+  await withLearningLock(async () => {
+    const { learningEpoch } = await browser.storage.local.get('learningEpoch');
+    if (learningEpoch === undefined) await browser.storage.local.set({ learningEpoch: crypto.randomUUID() });
+  });
 }
 
 export type SpeakReplies = 'voice' | 'always' | 'never';
