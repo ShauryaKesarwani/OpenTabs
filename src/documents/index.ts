@@ -12,6 +12,7 @@ export interface DocumentInfo {
   createdAt: number;
   mode: 'copy' | 'reference' | 'text';
   share: boolean;
+  sharingRevision?: string;
   location?: string;
   hasText: boolean;
   linked: boolean;
@@ -142,6 +143,16 @@ export async function getDocumentFile(id: string): Promise<File> {
 
 export async function deleteDocument(id: string): Promise<void> {
   const tx = (await database()).transaction(stores, 'readwrite');
+  const documents = tx.objectStore('documents');
+  const removed = await documents.get(id);
+  // An ambiguous set cannot silently turn an older resume into the chosen one.
+  if (removed?.share && removed.USERINFO?.length) {
+    for (const item of await documents.getAll()) {
+      if (item.id === id || !item.share || !item.USERINFO?.length) continue;
+      await documents.put({ ...item, share: false, sharingRevision: undefined }, item.id);
+      await tx.objectStore('search').delete(item.id);
+    }
+  }
   await Promise.all([...stores.map((store) => tx.objectStore(store).delete(id)), tx.done]);
 }
 
@@ -154,7 +165,7 @@ export async function setDocumentSharing(id: string, share: boolean): Promise<vo
   const search = tx.objectStore('search');
   await Promise.all([
     parts && !info.USERINFO ? search.put(indexTerms(parts), id) : search.delete(id),
-    documents.put({ ...info, share: !!parts }, id), tx.done,
+    documents.put({ ...info, share: !!parts, sharingRevision: parts && info.USERINFO ? crypto.randomUUID() : undefined }, id), tx.done,
   ]);
 }
 

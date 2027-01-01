@@ -1,6 +1,6 @@
 import { createMemory, reviseMemory, selectMemories, sharedPreferences, statedFact, type Memory } from './records.ts';
 import { readDocuments } from '../documents/retry';
-import { profileContext, wantsProfile } from '../documents/profile';
+import { profileContext, profileGrant, resumeFill, wantsProfile } from '../documents/profile';
 import { listDocuments, documentExcerpts } from '../documents';
 import { getPolicy, learnIfAllowed, withLearningLock, type LearningScope } from '../settings/learning';
 import { permits, type Source } from './policy';
@@ -99,13 +99,17 @@ export async function listMemories(): Promise<Memory[]> {
   finally { db.close(); }
 }
 
-export async function relevantMemories(query: string, labels: string[] = [], signal?: AbortSignal): Promise<{ preferences: string[]; memories: string[] }> {
-  const [records, excerpts, profile] = await readDocuments(() => Promise.all([
-    listMemories(), documentExcerpts(query),
-    wantsProfile(query) ? listDocuments().then(items => profileContext(items, query, labels)) : [],
+export async function relevantMemories(query: string, labels: string[] = [], signal?: AbortSignal) {
+  const form = resumeFill(query);
+  const [records, excerpts, documents] = await readDocuments(() => Promise.all([
+    listMemories(), form ? [] : documentExcerpts(query), wantsProfile(query) ? listDocuments() : [],
   ]), signal);
   const preferences = sharedPreferences(records);
-  return { preferences, memories: [...profile, ...selectMemories(records, query).filter(text => !preferences.includes(text)), ...excerpts] };
+  const profile = profileContext(documents, query, labels);
+  // A generic chat fact or a second, unreviewed text copy must not substitute
+  // for missing, outdated or conflicting application evidence.
+  const notes = form ? [] : selectMemories(records, query).filter(text => !preferences.includes(text));
+  return { preferences, memories: [...profile, ...notes, ...excerpts], grant: profileGrant(documents) };
 }
 
 export function importPreferences(items: string[], share: boolean, source?: ImportSource) {

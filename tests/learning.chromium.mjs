@@ -89,6 +89,17 @@ async function snapshots() {
   });
 }
 const row = text => options.locator('#memories li.memory').filter({ hasText: text });
+const documentRow = name => options.locator('#documents li.memory').filter({ hasText: name });
+async function shareResume(name, text) {
+  await options.locator('#documents input[type=file][multiple]').setInputFiles({
+    name, mimeType: 'text/plain', buffer: Buffer.from(text),
+  });
+  await options.getByLabel('Extracted text only').check();
+  await options.getByLabel('This is my resume').check();
+  await options.getByRole('button', { name: 'Save document' }).click();
+  await documentRow(name).getByLabel('Share resume summary').click();
+  await documentRow(name).getByText('Sharing enabled.').waitFor();
+}
 const storage = key => worker.evaluate(async key => (await chrome.storage.local.get(key))[key], key);
 async function toggle(label, key) {
   await options.getByLabel(label).click();
@@ -148,7 +159,7 @@ try {
   const before = await snapshots();
   hold = { ready: Promise.withResolvers(), release: Promise.withResolvers() };
   const pending = turn('My employer is Stale');
-  await hold.ready.promise;
+  await Promise.race([hold.ready.promise, pending.then(() => { throw Error('Expected the server to hold the turn'); })]);
   await command('block');
   hold.release.resolve();
   await pending;
@@ -182,8 +193,20 @@ try {
   assert.equal((await snapshots()).journal.some(item => item.text.includes('JournalOnly123')), false);
   await row('Major: Biology').getByText('Delete', { exact: true }).click();
   await row('Major: Biology').waitFor({ state: 'hidden' });
+  await shareResume('archive.txt', 'Employer: Legacy Company\nCity: First\nCity: Second');
+  const fromArchive = await turn('Read employer and city from my resume');
+  assert.match(fromArchive, /Employer: Legacy Company/);
+  assert.doesNotMatch(fromArchive, /City: First|City: Second/);
+  await shareResume('current.txt', 'Employer: Current Company');
+  const ambiguous = await turn('Read employer from my resume');
+  assert.match(ambiguous, /Multiple shared resumes/);
+  assert.doesNotMatch(ambiguous, /Legacy Company|Current Company/);
+  await documentRow('current.txt').getByText('Delete', { exact: true }).click();
+  await documentRow('current.txt').waitFor({ state: 'hidden' });
+  assert.equal(await documentRow('archive.txt').getByLabel('Share resume summary').isChecked(), false);
   await context.close();
   await launch();
+  assert.doesNotMatch(await turn('Read employer from my resume'), /Legacy Company|Current Company|USERINFO resume/);
   await turn('My major is Aviation');
   assert.doesNotMatch(await turn('What is my major?'), /Biology|Aviation/);
   assert.deepEqual((await snapshots()).memories, []);

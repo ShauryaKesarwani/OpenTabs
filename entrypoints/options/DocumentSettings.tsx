@@ -210,6 +210,7 @@ function DocumentRow({ item, refresh }: { item: DocumentInfo; refresh: () => voi
     <fieldset disabled={busy} className="min-w-0 space-y-2 wrap-anywhere text-sm">
       <legend className="text-base font-medium"><bdi>{item.name}</bdi></legend>
       <p>{fileDetails(item)} · {storage}<br />Added {new Date(item.createdAt).toLocaleString()}</p>
+      {item.USERINFO && <p>Reviewed USERINFO · {item.USERINFO.map(f => f.field).join(', ')}. Only one shared resume can supply facts.</p>}
       {item.location && <p>Location: <bdi>{item.location}</bdi></p>}
       {text && <textarea className="w-full" rows={6} aria-label="Saved text" value={text} readOnly />}
       {item.hasText && <label className="flex items-center gap-2">
@@ -241,7 +242,7 @@ function DocumentRow({ item, refresh }: { item: DocumentInfo; refresh: () => voi
           <button className="underline" onClick={() => input.current?.click()}>Reselect and verify</button>
         </>}
         <button className="underline" onClick={() => {
-          if (window.confirm(`Delete “${item.name}” and its saved data from the library? The original file stays on disk.`)) {
+          if (window.confirm(`Delete “${item.name}” and its saved data from the library? The original file stays on disk.${item.share && item.USERINFO ? ' Other shared resumes will become private until you choose one again.' : ''}`)) {
             void run(() => deleteDocument(item.id), '');
           }
         }}>Delete</button>

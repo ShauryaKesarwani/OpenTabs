@@ -11,7 +11,7 @@ import { canShareContext, ensureAccess, hasAccess } from '../settings/browser-co
 import { browserExecutor, StaleTarget, TaskError, type Scope } from '../browser/agent-executor';
 import { AccountError } from '../providers/accounts';
 import { BudgetError } from '../providers/budget';
-import { matchesFact, resumeFill } from '../documents/profile';
+import { matchesFact, profileGrant, resumeFill } from '../documents/profile';
 import { listDocuments } from '../documents';
 import { readDocuments, DocumentReadError } from '../documents/retry';
 import { getPolicy, learningScope, type LearningScope } from '../settings/learning';
@@ -44,6 +44,7 @@ type Task = {
   privateTab: boolean;
   learning?: LearningScope;
   requestedTab?: string;
+  resumeGrant?: string;
   stopped?: boolean;
   failures: number;
   // The model's choice for the pages that follow, from read with keep.
@@ -212,7 +213,7 @@ async function act(task: Task, pending: Pending, answer?: string): Promise<Agent
   // A queued write or an approval can outlive the document's sharing grant.
   if (resumeFill(task.goal) && action.tool === 'type') {
     const profiles = await readDocuments(listDocuments, task.abort.signal);
-    if (task.privateTab || !label || !matchesFact(profiles, label, action.text)) {
+    if (task.privateTab || !label || !task.resumeGrant || task.resumeGrant !== profileGrant(profiles) || !matchesFact(profiles, label, action.text)) {
       throw new TaskError('No matching shared resume fact. Review Documents and check the remaining fields.');
     }
   }
@@ -404,10 +405,11 @@ async function plan(task: Task): Promise<AgentReply | Pending> {
         'requested' in lastStep.result ? lastStep.action : undefined;
       const labels = suspicious ? [] : controls(context).filter(e => !e.filled && e.role === 'textbox').map(e => e.label);
       const [known, tabs, instructions, skills, policy] = await Promise.all([
-        task.privateTab ? { preferences: [], memories: [] } : relevantMemories(task.goal, labels, signal),
+        task.privateTab ? { preferences: [], memories: [], grant: undefined } : relevantMemories(task.goal, labels, signal),
         start.browserMode && !task.privateTab && (!lastStep || lookup) ? executorFor(task).recentTabs(lookup) : undefined,
         getInstructions(), getSkills(), getPolicy().catch(() => undefined),
       ]);
+      task.resumeGrant = known.grant;
       context.personality = policy?.personality;
       context.instructions = instructions;
       context.skills = relevantSkills(skills, task.goal, start.browserMode ? scope.url : undefined);

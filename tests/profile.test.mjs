@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { matchesFact, profileContext, profileFacts } from '../src/documents/profile.ts';
+import { matchesFact, profileGrant, profileContext, profileFacts } from '../src/documents/profile.ts';
 import { readDocuments, DocumentReadError } from '../src/documents/retry.ts';
 import { statedFact } from '../src/memory/records.ts';
 
@@ -20,6 +20,10 @@ test('resume disclosure follows source scope, ambiguity and relevant fields', ()
   assert.doesNotMatch(read([doc], 'What is in my resume?'), /University: A|Rome/);
   assert.match(read([doc]), /sample.txt.*#source.*\nUniversity: A/);
   assert.doesNotMatch(read([doc]), /Employer|Rome|Ignore/);
+  assert.notEqual(profileGrant([doc]), profileGrant([{ ...doc, id: 'another' }]));
+  assert.notEqual(profileGrant([doc]), profileGrant([{ ...doc, sharingRevision: 'new' }]));
+  assert.equal(profileGrant([doc, doc]), undefined);
+  assert.equal(profileGrant([{ ...doc, share: false }]), undefined);
   assert.ok(matchesFact([doc], 'University', 'A'));
   assert.ok(!matchesFact([{ ...doc, share: false }], 'University', 'A'));
   assert.ok(!matchesFact([doc, doc], 'University', 'A'));
