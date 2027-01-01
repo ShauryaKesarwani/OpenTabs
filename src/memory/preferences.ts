@@ -9,6 +9,7 @@ const rules = [
   ['Prefer morning flights.', /\b(?:early |morning )flights?\b/i],
   ['Prefer direct flights.', /\b(?:direct|nonstop|non-stop) flights?\b/i],
   ['Prefer train travel.', /\b(?:by train|train travel|trains)\b/i],
+  ['Prefer opening links in new tabs.', /\b(?:open|opening) links in new tabs\b/i],
   ['Prefer dark mode.', /\bdark (?:mode|theme)\b/i],
 ] as const;
 

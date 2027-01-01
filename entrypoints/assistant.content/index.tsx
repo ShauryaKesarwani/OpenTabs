@@ -132,7 +132,7 @@ export default defineContentScript({
           respond(handleAttachment(message.action));
           return;
         }
-        void pageTools(message.action, message.taskId).then(respond, () => respond({ error: 'Page tool failed.' }));
+        void pageTools(message.action, message.taskId, message.resumeField === true).then(respond, () => respond({ error: 'Page tool failed.' }));
         return true;
       }
       if (!isDemoMessage(message, openAssistantMessage.type)) {

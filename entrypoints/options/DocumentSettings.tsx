@@ -127,7 +127,8 @@ function DocumentRow({ item, refresh }: { item: DocumentInfo; refresh: () => voi
           const share = event.currentTarget.checked;
           void run(() => setDocumentSharing(item.id, share), share ? 'Sharing enabled.' : 'Sharing disabled.');
         }} />
-        Share relevant text with the chat provider
+        {item.USERINFO ? 'Share resume summary and matching USERINFO fields with the chat provider' :
+          'Share relevant text with the chat provider'}
       </label>}
       <div className="flex flex-wrap gap-4 underline-offset-4">
         {item.hasText && <button className="underline" onClick={() => {

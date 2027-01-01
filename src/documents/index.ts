@@ -1,4 +1,5 @@
 import { openDB, type DBSchema } from 'idb';
+import { profileFacts } from './profile';
 import { chunks, keywords, rankExcerpts } from './search';
 
 export interface DocumentInfo {
@@ -12,9 +13,11 @@ export interface DocumentInfo {
   location?: string;
   hasText: boolean;
   linked: boolean;
+  USERINFO?: ReturnType<typeof profileFacts>;
 }
 
 interface Options {
+  resume?: boolean;
   mode: DocumentInfo['mode'];
   text: string;
   handle?: FileSystemFileHandle;
@@ -84,6 +87,7 @@ export async function saveDocument(file: File, options: Options): Promise<void> 
   const id = crypto.randomUUID();
   const info: DocumentInfo = {
     id, name: file.name, size: file.size, type: file.type, createdAt: Date.now(),
+    ...(options.resume && text.length && { USERINFO: profileFacts(options.text) }),
     mode, share: false, location, hasText: text.length > 0, linked: !!handle,
   };
   const bytes = await file.arrayBuffer();
@@ -152,7 +156,7 @@ export async function setDocumentSharing(id: string, share: boolean): Promise<vo
   const parts = share && info.hasText ? await tx.objectStore('excerpts').get(id) : undefined;
   const search = tx.objectStore('search');
   await Promise.all([
-    parts ? search.put(indexTerms(parts), id) : search.delete(id),
+    parts && !info.USERINFO ? search.put(indexTerms(parts), id) : search.delete(id),
     documents.put({ ...info, share: !!parts }, id), tx.done,
   ]);
 }
@@ -173,7 +177,7 @@ export async function documentExcerpts(query: string): Promise<string[]> {
   const matches: ReturnType<typeof rankExcerpts> = [];
   for (const id of new Set(hits.flat())) {
     const info = await tx.objectStore('documents').get(id);
-    if (info?.share !== true || !info.hasText) continue;
+    if (info?.USERINFO || info?.share !== true || !info.hasText) continue;
     const parts = await tx.objectStore('excerpts').get(info.id);
     if (parts) matches.push(...rankExcerpts(terms, info.name, parts));
   }

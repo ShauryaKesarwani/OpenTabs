@@ -4,6 +4,8 @@ import { tabPage } from './tab-list';
 import type { Action } from '../agent/tools';
 import type { Progress } from '../protocol/agent';
 import type { PageAction, ReadLevel } from '../protocol/page-tools';
+import { readDocuments } from '../documents/retry';
+import { resumeFill } from '../documents/profile';
 import { getDocumentFile, listDocuments } from '../documents';
 import { providerPermission } from '../settings/provider';
 import { trace } from '../agent/diagnostics';
@@ -34,7 +36,7 @@ export function browserExecutor(scope: Scope, signal: AbortSignal, policy: Polic
     { type: 'attach-once'; ticket: string; index: number; name: string; mime: string; bytes: string }) {
     signal.throwIfAborted();
     const tool = 'tool' in action ? action.tool : action.type;
-    const message = { type: 'agent-page', documentKey: scope.documentKey, action, taskId };
+    const message = { type: 'agent-page', documentKey: scope.documentKey, action, taskId, resumeField: resumeFill(goal) };
     let result: unknown;
     // The top frame checks its own document key, so a message can never reach a later page.
     // A missing response to a write is ambiguous and is never sent twice.
@@ -106,7 +108,7 @@ export function browserExecutor(scope: Scope, signal: AbortSignal, policy: Polic
       const target = await page({ tool: 'prepare-file', label: action.label });
       if (!('ticket' in target) || typeof target.ticket !== 'string' || !('label' in target) ||
           typeof target.label !== 'string') throw new TaskError('Choose a file field using Add files / Documents.');
-      const files = (await listDocuments()).filter(file => file.mode === 'copy').map(file => ({
+      const files = (await readDocuments(listDocuments, signal)).filter(file => file.mode === 'copy').map(file => ({
         id: file.id, label: `${file.name} · ${file.size} bytes · ${new Date(file.createdAt).toLocaleString()}`,
       }));
       if (!files.length) throw new TaskError('No saved copies. Open Add files / Documents to import or reselect a file.');
@@ -136,7 +138,7 @@ export function browserExecutor(scope: Scope, signal: AbortSignal, policy: Polic
       const activates = action.tool === 'click' || (action.tool === 'press' && ['Enter', 'Space'].includes(action.key));
       // Enter in a text field submits it; anywhere else it activates the control itself.
       const risk = target.role === 'textbox' ? (enters ? target.submitRisk ?? 'commit' : 'none') : activates ? target.risk : 'none';
-      automatic = mayActivate(goal, risk, target.paymentPage) &&
+      automatic = !resumeFill(goal) && mayActivate(goal, risk, target.paymentPage) &&
         !(action.tool === 'type' && privateText(action.text, said, memories, preferences));
       text = `${origin}\n${action.tool === 'click' ? 'Click' : 'Replace text in'}: ${target.label}`;
       if (action.tool === 'press') text = `${origin}\nPress ${action.key} on: ${target.label}`;
@@ -180,7 +182,7 @@ export function browserExecutor(scope: Scope, signal: AbortSignal, policy: Polic
       const approval = requested?.attachment;
       if (requested?.kind !== 'attachment' || !approval || !answer ||
           !approval.files.some(file => file.id === answer)) throw new TaskError('Select a saved copy first.');
-      const file = await getDocumentFile(answer).catch(() => { throw new TaskError('Saved copy unavailable. Check Documents.'); });
+      const file = await readDocuments(() => getDocumentFile(answer), signal).catch(() => { throw new TaskError('Saved copy unavailable. Check Documents.'); });
       const bytes = new Uint8Array(await file.arrayBuffer()).toBase64();
       const result = await page({ type: 'attach-once', ticket: approval.ticket, index: approval.index,
         name: file.name, mime: file.type, bytes });
