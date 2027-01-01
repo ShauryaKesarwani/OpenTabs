@@ -269,7 +269,7 @@ async function act(task: Task, pending: Pending, answer?: string): Promise<Agent
       if (target?.failed && resumeFill(task.goal) && action.tool === 'type') {
         throw new TaskError('Could not verify the reviewed resume field. Check it before trying again.');
       }
-      if (target?.failed) task.queue = [];
+      if (target?.failed || action.tool === 'tabs') task.queue = [];
     }
     task.failures = result && typeof result === 'object' && 'failed' in result ? task.failures + 1 : 0;
   } catch (error) {
@@ -399,11 +399,13 @@ async function plan(task: Task): Promise<AgentReply | Pending> {
     let decision: Decision | undefined = queued(task) ?? (local ? localSearch(context, task.goal) : undefined);
     if (decision) trace('step.local', { tab: scope.tabId, tool: 'action' in decision ? decision.action.tool : undefined });
     else {
-      const first = !context.steps.length;
+      const lastStep = context.steps.at(-1);
+      const lookup = lastStep?.action.tool === 'tabs' && lastStep.result && typeof lastStep.result === 'object' &&
+        'requested' in lastStep.result ? lastStep.action : undefined;
       const labels = suspicious ? [] : controls(context).filter(e => !e.filled && e.role === 'textbox').map(e => e.label);
       const [known, tabs, instructions, skills, policy] = await Promise.all([
         task.privateTab ? { preferences: [], memories: [] } : relevantMemories(task.goal, labels, signal),
-        start.browserMode && !task.privateTab && first ? executorFor(task).recentTabs() : undefined,
+        start.browserMode && !task.privateTab && (!lastStep || lookup) ? executorFor(task).recentTabs(lookup) : undefined,
         getInstructions(), getSkills(), getPolicy().catch(() => undefined),
       ]);
       context.personality = policy?.personality;
@@ -454,7 +456,9 @@ async function plan(task: Task): Promise<AgentReply | Pending> {
       skip('Already tried several times without progress. Choose a different way or finish.');
       continue;
     }
-    if ((action.tool === 'tabs' || action.tool === 'switch_tab') && !await ensureAccess('tabs', signal)) {
+    const tabTool = action.tool === 'tabs' || action.tool === 'switch_tab' || action.tool === 'discard_tab';
+    if (tabTool && task.privateTab) { skip('Tab tools are disabled in private tabs.'); continue; }
+    if (tabTool && !await ensureAccess('tabs', signal)) {
       skip('The user did not allow tab access. Continue without other tabs.');
       if (++task.failures >= maxFailures) throw new TaskError('Tab access was not granted.');
       continue;

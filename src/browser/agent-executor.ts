@@ -1,6 +1,7 @@
 import { browser } from 'wxt/browser';
 import { sendToDocument } from './page-channel';
 import { tabPage } from './tab-list';
+import { discardApproved, DiscardError, reviewDiscard } from './discard';
 import type { Action } from '../agent/tools';
 import type { Progress } from '../protocol/agent';
 import type { PageAction, ReadLevel } from '../protocol/page-tools';
@@ -81,7 +82,8 @@ export function browserExecutor(scope: Scope, signal: AbortSignal, policy: Polic
   async function tabs(action: Extract<Action, { tool: 'tabs' }>) {
     if (!await browser.permissions.contains({ permissions: ['tabs'] })) return { error: 'Tab access required.' };
     const open = await browser.tabs.query({ windowId: scope.windowId });
-    return tabPage(open, action);
+    if (!await browser.permissions.contains({ permissions: ['tabs'] })) return { error: 'Tab access revoked.' };
+    return tabPage(open, action, scope.tabId);
   }
 
   // Only addresses the user or the page supplied are read without a review, as with navigate.
@@ -97,9 +99,18 @@ export function browserExecutor(scope: Scope, signal: AbortSignal, policy: Polic
     return urls.filter((item, index) => urls.findIndex(other => other.url === item.url) === index);
   }
 
+  function discardFailure(error: unknown): never {
+    signal.throwIfAborted();
+    throw new TaskError(error instanceof DiscardError ? error.message : 'Cannot check that tab for media or unsaved work. Left it loaded.');
+  }
+
   let reading: string[] = [];
   let opens: string | undefined;
   async function prompt(action: Action, preview = false): Promise<Progress['prompt']> {
+    if (action.tool === 'discard_tab') {
+      if (!goal || ![goal, said.split('\n').at(-1)!].some(text => text.toLowerCase().includes(action.query.toLowerCase()))) throw new TaskError('Ask the user for the tab title or site to unload.');
+      return reviewDiscard(browser, scope, action.query, signal).catch(discardFailure);
+    }
     if (action.tool === 'ask') return { kind: 'question', text: action.question, choices: action.choices ?? [] };
     let text: string;
     let destination: string | undefined;
@@ -178,6 +189,9 @@ export function browserExecutor(scope: Scope, signal: AbortSignal, policy: Polic
   }
 
   async function execute(action: Exclude<Action, { tool: 'screenshot' }>, requested?: Progress['prompt'], answer?: string) {
+    if (action.tool === 'discard_tab') {
+      return discardApproved(browser, scope, action.query, signal, requested, answer).catch(discardFailure);
+    }
     if (action.tool === 'attach') {
       const approval = requested?.attachment;
       if (requested?.kind !== 'attachment' || !approval || !answer ||
@@ -208,7 +222,8 @@ export function browserExecutor(scope: Scope, signal: AbortSignal, policy: Polic
     switch (action.tool) {
       case 'ask': return { answer };
       case 'todos': return { updated: true };
-      case 'tabs': return tabs(action);
+      // Fetch just before the next provider call. Never replay tab metadata in step history.
+      case 'tabs': return { requested: true };
       case 'read_pages': return readPages(reading, scope.windowId, taskId, signal, action.query);
       case 'wait':
         await new Promise<void>((resolve, reject) => {
@@ -248,9 +263,10 @@ export function browserExecutor(scope: Scope, signal: AbortSignal, policy: Polic
     }
     return { origin, currentPage };
   }
-  async function recentTabs() {
+  async function recentTabs(lookup?: Extract<Action, { tool: 'tabs' }>) {
+    if (lookup) return tabs(lookup);
     const result = await tabs({ tool: 'tabs' });
-    return 'tabs' in result ? result.tabs.slice(0, 10) : undefined;
+    return 'tabs' in result ? result.tabs : undefined;
   }
   return { observe, execute, prompt, recentTabs, settle: () => page({ tool: 'settle' }) };
 }
