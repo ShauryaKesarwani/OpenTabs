@@ -41,6 +41,7 @@ See [PROJECT_BRIEF.md](PROJECT_BRIEF.md) for scope and acceptance checks. The [w
 - [x] Open with a shape-shifting voice bubble driven by the microphone. Typing or the keyboard icon turns it into the chat. Verify in Chromium with fake audio.
 - [x] Make the shortcut changeable in Settings and apply it to open tabs.
 - [ ] Tune the end-of-speech pause and noise level with a physical microphone.
+- [ ] Try asking for the microphone once instead of on every site, by recording in the toolbar popup. See the [experiment notes](docs/microphone.md).
 - [ ] Add a right-click menu on pages with options that depend on the target: ask about this page, explain or translate the selection, summarize a link, search for an image, fill this field, save the selection as a preference. Send only the clicked target and route every action through the same approvals.
 - [x] Drag and throw the character, keep its place and open panels towards the free side. Add a right-click menu with New chat, History, Model, Settings and Hide.
 - [x] Keep a voice conversation going: listen, reply aloud, listen again, with Stop and Type. Answer questions by voice.

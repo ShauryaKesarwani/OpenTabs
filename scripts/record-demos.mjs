@@ -2,6 +2,8 @@
 // The model and speech service are scripted stand-ins on localhost. The browser, extension, pages and edits are real.
 // Linux with Xvfb and ffmpeg, after npm run build, with Playwright on NODE_PATH:
 // xvfb-run -a -s '-screen 0 1280x800x24' node scripts/record-demos.mjs form
+// form uses a fictional résumé. To use your own: --resume file.pdf --answers values.json
+// The JSON holds the University, Major and Skills to type. Each must appear in the résumé text OpenTabs shares.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -9,13 +11,16 @@ import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { createInterface } from 'node:readline';
-import { current } from '../tests/fixtures/form-workflows/resumes.mjs';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const mode = process.argv[2];
 assert.ok(['form', 'youtube', 'screenshots'].includes(mode), 'Choose form, youtube or screenshots');
+const option = name => process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : undefined;
+const resume = option('--resume') ?? 'tests/fixtures/fieldwork/Design-Resume.txt';
+const answers = option('--answers') ? JSON.parse(await readFile(option('--answers'), 'utf8'))
+  : { University: 'Northlake College', Major: 'Interaction Design', Skills: 'Figma, prototyping, user research' };
 const media = 'docs/media';
 await mkdir(media, { recursive: true });
 const article = 'https://en.wikipedia.org/wiki/Red_panda';
@@ -43,18 +48,20 @@ function decide({ messages }) {
     if (!url.includes('/results') && search) return use(call('type', { id: search.id, text: 'hikaru nara MV your lie in april', submit: true }));
     return use(call('wait', { ms: 1000 + waits++ }));
   }
-  if (/^open/i.test(goal)) return url.endsWith('/job-application.html') ? { content: 'The Test Engineer application is open.' }
-    : use(call('navigate', { url: origin + '/job-application.html', newTab: true }));
-  if (/^fill/i.test(goal)) {
-    const facts = context.split('\n').flatMap(line => { try { return [JSON.parse(line)]; } catch { return []; } }).filter(item => typeof item === 'string');
-    const edits = ['Full name', 'Email', 'Employer', 'Job title', 'Skills'].flatMap(label => {
+  if (/fieldwork/i.test(goal)) {
+    if (!url.includes('/fieldwork/')) return use(call('navigate', { url: origin + '/fieldwork/', newTab: true }));
+    const button = name => controls.find(item => item.role === 'button' && item.label.startsWith(name));
+    if (button('Start application')) return use(call('click', { id: button('Start application').id }));
+    if (button('Edit details')) return { content: 'Your application is filled in and your resume is attached. Check the draft. Nothing has been submitted.' };
+    const edits = Object.entries(answers).flatMap(([label, text]) => {
       const field = controls.find(item => item.label === label && !/\bfilled\b/.test(item.details));
-      const fact = facts.find(item => item.startsWith(label + ': '));
-      return field && fact ? [call('type', { id: field.id, text: fact.slice(label.length + 2) })] : [];
+      if (!field) return [];
+      assert.ok(context.includes(text), `${label} is not in the shared résumé text`);
+      return [call('type', { id: field.id, text })];
     });
     if (edits.length) return use(...edits);
     if (!context.includes('occupiedUploads')) return use(call('attach', { label: 'Resume' }));
-    return { content: 'Filled all five fields and attached your resume. Review it, then submit when you are ready.' };
+    return use(call('click', { id: button('Review application').id }));
   }
   return { content: 'Mostly bamboo leaves and shoots. They also eat fruit, flowers, eggs and small animals.' };
 }
@@ -77,11 +84,11 @@ const server = createServer(async (req, res) => {
     await new Promise(resolve => setTimeout(resolve, 400));
     return json({ choices: [{ message: decide(JSON.parse(body)) }] });
   }
-  if (!['/careers.html', '/job-application.html'].includes(req.url)) return res.writeHead(404).end();
-  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(await readFile('tests/fixtures' + req.url));
-}).listen(4173, '127.0.0.1');
+  if (req.url !== '/fieldwork/') return res.writeHead(404).end();
+  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(await readFile('tests/fixtures/fieldwork/index.html'));
+}).listen(Number(option('--port') ?? 4173), '127.0.0.1');
 await once(server, 'listening');
-origin = 'http://127.0.0.1:4173';
+origin = 'http://127.0.0.1:' + server.address().port;
 
 const root = await mkdtemp(join(tmpdir(), 'opentabs-record-'));
 const extension = join(root, 'extension');
@@ -192,18 +199,16 @@ async function launch() {
   return worker;
 }
 
-// Save the made-up résumé through the real Documents screen before recording.
+// Save the résumé through the real Documents screen before recording.
 async function saveResume(worker) {
   const settings = await context.newPage();
   await settings.goto(new URL('/options.html#documents', worker.url()).href);
-  await settings.locator('#documents input[type=file]').first().setInputFiles({
-    name: 'Rowan Bell resume.txt', mimeType: 'text/plain', buffer: Buffer.from(current.text),
-  });
+  await settings.locator('#documents input[type=file]').first().setInputFiles(resume);
   await settings.getByLabel('A copy in this browser').check();
-  await settings.getByLabel('Extract and keep').check();
-  await settings.getByLabel('This is my resume').check();
+  await settings.getByLabel('Extract and keep').click();
+  await settings.getByLabel('Text to save').waitFor();
   await settings.getByRole('button', { name: 'Save document' }).click();
-  await settings.getByLabel('Share resume summary').click();
+  await settings.getByLabel('Share relevant text').click();
   await settings.getByText('Sharing enabled.').waitFor();
   await settings.close();
 }
@@ -212,7 +217,7 @@ try {
   const worker = await launch();
   const page = context.pages()[0];
   if (mode === 'form') await saveResume(worker);
-  await page.goto(mode === 'form' ? origin + '/careers.html' : article, { waitUntil: 'load' });
+  await page.goto(article, { waitUntil: 'load' });
   await page.bringToFront();
   // Close the browser's automation notice, which would cover the page.
   await page.waitForTimeout(1200);
@@ -233,29 +238,25 @@ try {
     const save = record();
     await page.waitForTimeout(700);
     const opened = context.waitForEvent('page');
-    await bot.write('Open the Test Engineer application in a new tab');
+    await bot.write('Open the Fieldwork internship page in a new tab and apply using the education and technical skills in my resume. Attach it too.', 18);
     await page.keyboard.press('Enter');
+    await bot.press('Allow & continue');
     const tab = await opened;
     const form = await assistant(tab);
-    await form.says('application is open');
-    await form.open();
-    await form.write('Fill this from my resume and attach it');
-    await tab.keyboard.press('Enter');
-    for (const name of ['name', 'email', 'employer', 'title', 'skills']) {
+    const values = () => tab.evaluate(() => [...document.querySelectorAll('input')].map(input => input.type === 'file' ? input.files[0]?.name : input.value));
+    for (let done = 1; done <= 3; done++) {
       await form.press('Allow once');
-      await tab.waitForFunction(name => document.querySelector(`[name=${name}]`).value, name);
+      await form.until(async () => (await values()).filter(Boolean).length === done, 'field ' + done);
     }
     await form.until(() => form.panel(function () { this.querySelector('select').focus(); return true; }), 'saved files');
     await tab.waitForTimeout(500);
     await tab.keyboard.press('ArrowDown');
     await form.until(() => form.button('Attach once'), 'attachment');
     await form.press('Attach once');
-    await form.says('Review it');
-    await tab.waitForTimeout(2500);
-    const result = await tab.evaluate(() => ({ ...Object.fromEntries(new FormData(document.querySelector('form'))),
-      resume: document.querySelector('[type=file]').files[0]?.name, submits: document.querySelector('form').dataset.submits }));
-    console.log(result);
-    assert.ok(result.resume && result.submits === '0');
+    await form.says('Nothing has been submitted');
+    await tab.waitForTimeout(3000);
+    console.log(await values());
+    assert.deepEqual(await values(), [...Object.values(answers), basename(resume)]);
     await save('fill-form.gif');
   }
 

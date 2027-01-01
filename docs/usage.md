@@ -65,6 +65,8 @@ Choose **Add files / Documents** in the assistant or open **Settings → Documen
 
 **Filling from a résumé.** Tick **This is my resume** when saving, then enable sharing for it. OpenTabs reads labeled lines such as `Employer: …`. Fills use one shared résumé, match exact field labels and ask before each edit. Missing or conflicting values are left for you. A résumé fill works on the page that is already open, so open the form first. [Details](resume-workflow.md) · [Tested forms](form-workflows.md)
 
+**Résumés without labeled lines.** Most PDFs have no `Employer: …` lines, so the strict fill above finds no facts. Turn on **Share relevant text** and ask with words that appear in the résumé, without “fill”, “complete” or “populate”: “Apply using the education and technical skills in my resume.” OpenTabs still asks before typing details taken from the document.
+
 **Share relevant text** lets your chat provider receive up to three matching passages with source names per question. Leave it off to keep the document out of chat.
 
 **Attaching.** Ask “Attach my saved résumé”, choose a saved copy, check the site and field, then choose **Attach once**. To choose the field yourself, open **Add files / Documents** from the destination page. The request expires after five minutes. The site can upload a file as soon as it is selected. OpenTabs never submits the form.

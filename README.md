@@ -16,11 +16,9 @@ Ask by typing or talking. It opens sites, searches, clicks and fills in forms, a
 
 ### Fill an application and attach your résumé
 
-> Open the Test Engineer application in a new tab
+> Open the Fieldwork internship page in a new tab and apply using the education and technical skills in my resume. Attach it too.
 
-> Fill this from my resume and attach it
-
-![OpenTabs opens a job application in a new tab, fills five fields from a saved résumé and attaches the file](docs/media/fill-form.gif)
+![OpenTabs opens an internship page in a new tab, fills in university, major and skills from a PDF résumé, attaches the file and stops at the draft](docs/media/fill-form.gif)
 
 ### Find a song on YouTube
 
@@ -38,7 +36,7 @@ Prefer typing? Choose **Type** and carry on in the chat.
 
 ![Typing a follow-up question in the chat panel](docs/media/typing.png)
 
-<sub>Recorded in Chromium with the real extension. The model and speech replies are scripted, and the résumé and job page are made up. The YouTube clip ends as the video is opened.</sub>
+<sub>Recorded in Chromium with the real extension. The model and speech replies are scripted, and the internship page is a [local sample](tests/fixtures/fieldwork/README.md). The YouTube clip ends as the video is opened.</sub>
 
 ## Install
 
@@ -90,7 +88,7 @@ Click the OpenTabs toolbar icon and open the **Setup guide**. You can skip any s
 |---|---|
 | “Summarize this page” | Reads the open page and answers |
 | “Find flights from Mumbai to Kolkata on 1 January” | Searches and works through the results |
-| “Fill this form from my resume” | Fills matching fields and asks before each one |
+| “Apply using the education and skills in my resume” | Fills in what it finds and asks before sharing your details |
 | “Attach my saved resume” | Lets you pick the file and confirm the site |
 | “Remember that I prefer morning flights” | Saves a note on your device |
 
@@ -100,7 +98,8 @@ Pause to send, listen to the reply, then keep talking. Choose **Type** to switch
 
 ### Teach it about you
 
-- **Résumé:** open **Settings → Documents**, add your file, tick **This is my resume** and check the details. After saving, turn on sharing for it. It works best when the résumé has labeled lines such as `Employer: Sample Lab`.
+- **Résumé:** open **Settings → Documents** and add your file. Choose **A copy in this browser**, tick **Extract and keep text for search**, save it, then turn on sharing. Mention what to use when you ask, such as “apply using the education and skills in my resume”.
+- **Stricter résumé filling:** if your résumé has labeled lines such as `Employer: Sample Lab`, you can also tick **This is my resume**. Requests like “fill this form from my resume” then use only those exact details.
 - **Preferences:** OpenTabs notices simple preferences as you chat. Review them under **Settings → Memories** and turn on **Use in chats** for the ones you want.
 - **Other assistants:** bring your preferences over from ChatGPT or Claude in the same place.
 
@@ -125,7 +124,7 @@ Choose from eight themes, change the shortcut, or add skills for the sites you u
 | Nothing happens after updating | Reload the extension, then refresh the page. |
 | The model won't use the page | Check that **Page on** is selected and the model supports function calls. |
 | The microphone doesn't start | Use an `https` page and set a speech-to-text model. |
-| Résumé filling skips a field | The label has to match, such as Employer or Job title. Fill the rest yourself. |
+| “Fill from my resume” finds nothing | That wording needs labeled lines in the résumé. Ask it to “apply using the education and skills in my resume” instead. |
 | A site asks if you're human | Complete the check yourself. OpenTabs waits for you. |
 
 OpenTabs is an early version. Check its work before you rely on it.

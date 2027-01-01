@@ -54,6 +54,8 @@ xvfb-run -a -s '-screen 0 1280x800x24' node scripts/record-demos.mjs youtube
 xvfb-run -a -s '-screen 0 1280x800x24' node scripts/record-demos.mjs screenshots
 ```
 
+`form` uses the [Fieldwork page](../tests/fixtures/fieldwork/README.md) and its fictional résumé. To use your own, add `--resume file.pdf --answers values.json`. The JSON holds the `University`, `Major` and `Skills` to type, and each must appear in the résumé text OpenTabs shares. Keep both files outside the repo. Stop `npm run fixture` first or pass `--port`.
+
 The model and speech service are scripted stand-ins, and site access is granted in a temporary copy of the extension. The browser, pages, approvals and edits are real. YouTube asks some servers for a human check. In that case the recording stops as the video opens; use a home connection to include playback.
 
 ## Technical notes
