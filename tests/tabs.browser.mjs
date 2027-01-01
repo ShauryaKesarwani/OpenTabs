@@ -12,7 +12,7 @@ const firefox = process.argv[2] === 'firefox';
 const dir = await mkdtemp(join(tmpdir(), 'opentabs-tabs-'));
 const done = Promise.withResolvers();
 const calls = [];
-const actions = [['tabs', {}], ['tabs', { offset: 9 }], ...['Media', 'Draft', 'Article'].map(query => ['discard_tab', { query }])];
+const actions = [['tabs', {}], ['tabs', { offset: 9 }], ...['Media', 'Draft', 'Report', 'Article'].map(query => ['discard_tab', { query }])];
 const server = createServer(async (req, res) => {
   let body = '';
   for await (const chunk of req) body += chunk;
@@ -62,7 +62,7 @@ try {
       if ((await api.storage.local.get('initialized')).initialized) return;
       await api.storage.local.set({ initialized: true, openAiCompatibleProvider: {
         model: 'test', apiKey: '', baseUrl: '${origin}/v1' } });
-      for (const name of ['Article', 'Draft', 'Media', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven']) {
+      for (const name of ['Article', 'Draft', 'Media', 'ReportOne', 'ReportTwo', 'Three', 'Four', 'Five', 'Six', 'Seven']) {
         const tab = await api.tabs.create({ url: '${origin}/' + name, active: false });
         while ((await api.tabs.get(tab.id)).status !== 'complete' || (await api.tabs.get(tab.id)).url !== '${origin}/' + name) await new Promise(r => setTimeout(r, 50));
       }
@@ -73,8 +73,10 @@ try {
       const send = msg => ${firefox ? 'browser' : 'chrome'}.runtime.sendMessage(msg);
       const { documentKey } = await send('fixture-key');
       const task = { documentKey, taskId: crypto.randomUUID(), pageUrl: location.href };
-      const reply = await send({ type: 'agent-start', ...task, browserMode: true, baseUrl: '${origin}/v1',
-        model: 'test', chatId: crypto.randomUUID(), messages: [{ role: 'user', content: 'Unload Media, Draft and Article.' }] });
+      const question = await send({ type: 'agent-start', ...task, browserMode: true, baseUrl: '${origin}/v1',
+        model: 'test', chatId: crypto.randomUUID(), messages: [{ role: 'user', content: 'Unload Media, Draft and Report.' }] });
+      if (question?.prompt?.kind !== 'question' || !question.prompt.text.includes('Several tabs')) return { question };
+      const reply = await send({ type: 'agent-next', ...task, turn: question.turn, answer: 'Article' });
       if (reply?.prompt?.kind !== 'approval' || !reply.prompt.text.includes('Article')) return { reply };
       const result = await send({ type: 'agent-next', ...task, turn: reply.turn, answer: 'Unload once' });
       return { reply, result };
@@ -97,15 +99,15 @@ try {
   const result = await done.promise;
   assert.equal(result.reply?.prompt?.destination, origin, JSON.stringify(result));
   assert.equal(result.result?.text, 'Finished', JSON.stringify(result));
-  assert.equal(calls.length, 6);
-  assert.deepEqual(calls.map(text => text.match(/"tabId":/g)?.length ?? 0), [9, 9, 1, 0, 0, 0]);
+  assert.equal(calls.length, 7);
+  assert.deepEqual(calls.map(text => text.match(/"tabId":/g)?.length ?? 0), [9, 9, 1, 0, 0, 0, 0]);
   assert.doesNotMatch(calls[0], /"title":"Current"/);
   assert.match(calls[0], /page .*title "Current"/);
   assert.match(calls[1], /"nextOffset":9/);
   assert.match(calls[3], /contains media/);
   assert.match(calls[4], /unsaved work/);
-  assert.match(calls[5], /"discarded":true/);
-  console.log('Verified tab limit, paging, protected media and drafts, approval and native discard.');
+  assert.match(calls[6], /"discarded":true/);
+  console.log('Verified tab limit, paging, protected media and drafts, clarification, approval and native discard.');
 } catch (error) {
   console.error(calls);
   throw error;

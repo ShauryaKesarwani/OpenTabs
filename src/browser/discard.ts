@@ -11,6 +11,7 @@ type Target = { id: number; url: string; title: string; documentId: string };
 // A new executor is created after the reply. Only the original pending prompt can authorize it.
 const approvals = new WeakMap<Prompt, { scope: Scope; query: string; target: Target }>();
 export class DiscardError extends Error {}
+export class UnclearTab extends DiscardError {}
 
 // Runs in the isolated world. No text, control values or media details leave the tab.
 // Only accept simple, static documents. There is no universal unsaved-changes API.
@@ -37,9 +38,9 @@ async function inspect(api: API, scope: Scope, query: string, signal: AbortSigna
   const open = await api.tabs.query({ windowId: scope.windowId });
   // Count protected matches too. Silently choosing the only discardable match could unload the wrong tab.
   const matches = open.filter(tab => tab.windowId === scope.windowId && matchesTab(tab, query.toLowerCase()));
-  if (matches.length > 1) throw new DiscardError('Several tabs match. Ask the user for a unique title or site before unloading.');
+  if (matches.length > 1) throw new UnclearTab('Several tabs match. Which unique title or site should I unload?');
   const tab = matches[0];
-  if (!tab?.id || !tab.url) throw new DiscardError('No matching tab in this window. Ask the user which title or site they mean.');
+  if (!tab?.id || !tab.url) throw new UnclearTab('No matching tab in this window. Which title or site should I unload?');
   const { id, url, title = '' } = tab;
   const site = new URL(url);
   const grant = { permissions: ['tabs' as const], origins: [`${site.protocol}//${site.hostname}/*`] };

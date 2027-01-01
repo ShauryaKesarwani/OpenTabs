@@ -541,6 +541,14 @@ async function plan(task: Task): Promise<AgentReply | Pending> {
         continue;
       }
     }
+    // A clarification can only record an answer. A new unique match and a
+    // separate unload approval are required before the native call.
+    if (action.tool === 'discard_tab' && prompt?.kind === 'question') {
+      task.queue = [];
+      await checkpoint(task, 'awaiting user');
+      return { action: { tool: 'ask', question: prompt.text }, id, prompt, todos: task.todos,
+        turn: crypto.randomUUID(), status: 'Waiting for a tab title or site', usage: context.usage };
+    }
     trace('decision', { tab: scope.tabId, tool: action.tool, automatic: !prompt || !!prompt.automatic });
     const waiting = prompt && !prompt.automatic;
     await checkpoint(task, waiting ? 'awaiting user' : 'ready');

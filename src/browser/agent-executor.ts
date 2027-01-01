@@ -1,7 +1,7 @@
 import { browser } from 'wxt/browser';
 import { sendToDocument } from './page-channel';
 import { tabPage } from './tab-list';
-import { discardApproved, DiscardError, reviewDiscard } from './discard';
+import { discardApproved, DiscardError, reviewDiscard, UnclearTab } from './discard';
 import type { Action } from '../agent/tools';
 import type { Progress } from '../protocol/agent';
 import type { PageAction, ReadLevel } from '../protocol/page-tools';
@@ -122,7 +122,10 @@ export function browserExecutor(scope: Scope, signal: AbortSignal, policy: Polic
   async function prompt(action: Action, preview = false): Promise<Progress['prompt']> {
     if (action.tool === 'discard_tab') {
       if (!goal || ![goal, said.split('\n').at(-1)!].some(text => text.toLowerCase().includes(action.query.toLowerCase()))) throw new TaskError('Ask the user for the tab title or site to unload.');
-      return reviewDiscard(browser, scope, action.query, signal).catch(discardFailure);
+      return reviewDiscard(browser, scope, action.query, signal).catch(error => {
+        if (error instanceof UnclearTab) return { kind: 'question' as const, text: error.message, choices: [] };
+        return discardFailure(error);
+      });
     }
     if (action.tool === 'ask') return { kind: 'question', text: action.question, choices: action.choices ?? [] };
     let text: string;

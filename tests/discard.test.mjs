@@ -64,9 +64,9 @@ test('one-time explicit approval targets one tab and verifies both Chromium and 
 test('missing and ambiguous matches, including active duplicates, require clarification', async () => {
   const f = fixture();
   f.open.push({ ...f.tab, id: 1, active: true });
-  await assert.rejects(f.review(), /Several tabs.*Ask/);
+  await assert.rejects(f.review(), /Several tabs.*Which/);
   f.open.splice(0);
-  await assert.rejects(f.review(), /No matching.*Ask/);
+  await assert.rejects(f.review(), /No matching.*Which/);
   assert.deepEqual(f.writes, []);
 });
 

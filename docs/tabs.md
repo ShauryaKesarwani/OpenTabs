@@ -1,6 +1,6 @@
 # Tabs
 
-The task page has its own observation and always occupies one of ten slots. With the optional `tabs` grant and page sharing enabled, the first browser request adds up to nine **other** HTTP(S) tabs in that window. The task tab ID is excluded even if the user has switched away. Only IDs, origins, short titles and state flags are shared. Private tabs, URLs with credentials, invalid IDs and browser pages are skipped. Chat only and private tasks get no other tabs.
+The task page has its own observation and always occupies one of ten slots. With the optional `tabs` grant and page sharing enabled, the first browser request adds up to nine **other** HTTP(S) tabs in that window. The task tab ID is excluded even if the user has switched away, it appears twice in the query, or its status, title or access time is missing. The live observation remains the source for that slot. If the task page cannot be observed, the worker stops instead of filling its slot with another tab. Only IDs, origins, short titles and state flags are shared. Private tabs, URLs with credentials, invalid IDs and browser pages are skipped. Chat only and private tasks get no other tabs.
 
 The `tabs` tool separately searches other titles and origins. Results include `total` and `nextOffset`. Only the latest page of nine is supplied to the next decision. Earlier results stay out of step history. Both paths require complete tabs without a pending navigation. Explicit search with `includeUnloaded` also finds discarded, unloaded or frozen tabs, marked `unloaded`. Chrome keeps frozen pages in memory but suspends their scripts.
 
@@ -8,7 +8,7 @@ The `tabs` tool separately searches other titles and origins. Results include `t
 
 ## Unload one tab
 
-`discard_tab` accepts a title or site phrase from the user. If it matches several tabs, including protected ones, the tool stops and asks the planner to get a more specific phrase. A separate site grant is needed for a local safety check. The worker asks for one approval showing the origin, title and tab ID. It checks the match, grants, tab state and document again after approval. A reload, new match or failed check invalidates the action.
+`discard_tab` accepts a title or site phrase from the user. If it matches several tabs, including protected ones, the worker asks for a more specific title or site and clears any pending batch. The answer cannot authorize the unload. A separate site grant is needed for a local safety check. The worker asks for one approval showing the origin, title and tab ID. It checks the match, grants, tab state and document again after approval. A reload, new match or failed check invalidates the action.
 
 Only simple static documents qualify. The tool skips current, active, selected, pinned, split, audible, loading, suspended and browser-protected tabs. Firefox also reports [camera, microphone and screen sharing](https://searchfox.org/firefox-main/source/browser/components/extensions/schemas/tabs.json), which block unloading. The page check skips media, forms, editable controls, canvases, scripts, frames and detectable shadow or custom UI. Field values are never read. Browser APIs cannot establish whether every site has unsaved state. Closed shadow trees and changes between the last check and the native call are limitations.
 
