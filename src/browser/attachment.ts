@@ -1,6 +1,7 @@
 import { browser } from 'wxt/browser';
 import { attachmentRequest } from '../protocol/attachment';
 import { newId } from '../ui/agent-client';
+import { uploadLabel } from './upload-field';
 
 function describe(input: HTMLInputElement) {
   if (!input.isConnected || input.type !== 'file' || input.files?.length ||
@@ -10,8 +11,7 @@ function describe(input: HTMLInputElement) {
       !input.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return;
   if (input.form && (!URL.canParse(input.form.action, location.href) ||
       new URL(input.form.action, location.href).origin !== location.origin)) return;
-  const label = input.labels?.[0]?.innerText || input.ariaLabel;
-  return label?.trim().slice(0, 120);
+  return uploadLabel(input);
 }
 
 function snapshot() {
@@ -38,7 +38,7 @@ function stage(current: ReturnType<typeof snapshot>) {
 
 export function prepareAttachment(label: string) {
   const current = snapshot();
-  const matches = current.fields.filter(field => field.label.replace(/\s+/g, ' ') === label);
+  const matches = current.fields.filter(field => field.label === label);
   if (matches.length !== 1) return { error: 'Choose an empty field in Add files / Documents.' };
   current.fields = matches;
   stage(current);

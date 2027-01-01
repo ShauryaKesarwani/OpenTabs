@@ -2,6 +2,7 @@ import { computeAccessibleName, getRole, isDisabled } from 'dom-accessibility-ap
 import { labelRisk, type Risk } from '../agent/policy.ts';
 import type { PageAction } from '../protocol/page-tools.ts';
 import { hitTest, valueOf, type Textbox } from './input.ts';
+import { uploadLabel } from './upload-field.ts';
 
 const excluded = [
   'opentabs-assistant', 'script', 'style', 'noscript', 'template', 'iframe', 'object',
@@ -49,7 +50,9 @@ function labelOf(element: HTMLElement, field?: HTMLInputElement | HTMLSelectElem
   const labelled = element.hasAttribute('aria-labelledby') ? computeAccessibleName(element) : '';
   if (field) {
     const label = field.labels?.[0];
-    return compact(labelled || element.ariaLabel || (label && !label.matches(excluded) ? label.innerText : '') ||
+    // A wrapping select label's innerText includes its options. The accessible name excludes them.
+    const native = label && !label.matches(excluded) && !(field instanceof HTMLSelectElement) ? label.innerText : '';
+    return compact(labelled || element.ariaLabel || native ||
       (field.labels?.length ? computeAccessibleName(field) : '') || element.getAttribute('placeholder') || element.title ||
       (getRole(element) === 'searchbox' ? 'Search' : '') || field.name);
   }
@@ -68,7 +71,7 @@ function labelOf(element: HTMLElement, field?: HTMLInputElement | HTMLSelectElem
 const isPointer = (element: Element) => getComputedStyle(element).cursor === 'pointer';
 
 export type Target = {
-  element: HTMLElement; point: HTMLElement; label: string; risk: Risk; original: string;
+  element: HTMLElement; point: HTMLElement; label: string; group?: string; risk: Risk; original: string;
   role: 'button' | 'link' | 'textbox' | 'select' | 'checkbox';
   submitRisk?: Risk; search?: boolean; option?: boolean; combo?: boolean; href?: string; blank?: boolean;
   options?: { index: number; label: string }[];
@@ -89,7 +92,11 @@ export function inspectTarget(element: Element, area: 'viewport' | 'near' | 'pag
   if (!label) return;
   const form = element.closest('form');
   const privateForm = !!form?.querySelector('input[type=password i],input[autocomplete=one-time-code i],input[autocomplete^="cc-" i]');
-  const scope = { element, point, label: label.slice(0, 160) };
+  // Keep the fact label intact, with an independent scope for repeated labels.
+  const legend = (field || toggle) && element.closest('fieldset')?.querySelector<HTMLElement>(':scope > legend');
+  const group = legend && !legend.closest(excluded) && !legend.querySelector('[data-private],[data-sensitive]') &&
+    visible(legend, 'page') ? compact(legend.innerText) : '';
+  const scope = { element, point, label: label.slice(0, 160), ...(group && !sensitive.test(group) && { group: group.slice(0, 100) }) };
 
   if (element instanceof HTMLSelectElement) {
     if (element.multiple || privateForm || sensitive.test(label)) return;
@@ -252,9 +259,9 @@ export function readContext(handles: Map<string, Target>, idOf: (element: Elemen
       surfaces.push({ kind: node.tagName.toLowerCase(), label: compact(node.getAttribute('alt') || node.ariaLabel || '').slice(0, 100), at: place(node) });
     }
     if (node instanceof HTMLInputElement && node.type === 'file') {
-      const label = compact(node.labels?.[0]?.innerText || node.ariaLabel || 'File upload');
-      if (uploads.length + occupiedUploads.length < 10 && visible(node, area) && !node.disabled && !sensitive.test(label)) {
-        (node.files?.length ? occupiedUploads : uploads).push(label.slice(0, 120));
+      const label = uploadLabel(node);
+      if (label && uploads.length + occupiedUploads.length < 10 && visible(node, area) && !node.disabled && !sensitive.test(label)) {
+        (node.files?.length ? occupiedUploads : uploads).push(label);
       }
       continue;
     }
@@ -280,6 +287,7 @@ export function readContext(handles: Map<string, Target>, idOf: (element: Elemen
     // Report values only where the task needs them: route/search fields and this task's own edits.
     const reveal = target.role === 'textbox' && (edited.has(element) || target.search || searchLike.test(target.label));
     const item: Listed = { id, role: target.role, label: target.label,
+      ...(target.group && { group: target.group }),
       ...(url && url.origin !== location.origin && { url: `${url.origin}${url.pathname}`.slice(0, 120) }),
       ...(target.option && { option: true }), ...(target.combo && { combo: true }), ...(target.search && { search: true }),
       ...(target.role === 'textbox' && { filled: !!target.original, ...(reveal && target.original && { value: target.original.slice(0, 80) }) }),
