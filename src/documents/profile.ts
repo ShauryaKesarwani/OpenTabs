@@ -13,7 +13,7 @@ export function profileFacts(text: string) {
   });
 }
 
-export type Profile = { id: string; name: string; share: boolean; USERINFO?: ReturnType<typeof profileFacts> };
+export type Profile = { id: string; name: string; share: boolean; sharingRevision?: string; USERINFO?: ReturnType<typeof profileFacts> };
 
 export function wantsProfile(goal: string) {
   return /\b(resume|cv|profile)\b|résumé/i.test(goal);
@@ -35,6 +35,14 @@ export function profileContext(records: Profile[], goal: string, labels: string[
 
 export function resumeFill(goal: string) {
   return /\b(fill|complete|populate)\b/i.test(goal) && /\b(resume|cv)\b|résumé/i.test(goal);
+}
+
+// Old records have no revision until the user next changes sharing.
+export function profileGrant(records: Profile[]) {
+  const shared = records.filter(item => item.share && item.USERINFO?.length);
+  if (shared.length !== 1) return;
+  const source = shared[0]!;
+  return source.id + '/' + (source.sharingRevision ?? 'legacy');
 }
 
 export function matchesFact(records: Profile[], label: string, value: string) {

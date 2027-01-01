@@ -3,9 +3,7 @@ import { browser } from 'wxt/browser';
 import { z } from '../protocol/schema';
 import { maxMessageLength, maxMessages } from '../protocol/assistant';
 import { getProviderSettings } from '../settings/provider';
-import { candidates, signals } from '../memory/preferences';
-import { statedFact } from '../memory/records';
-import { learnNote } from '../memory';
+import { reviewTurn, type Turn } from '../memory';
 import { localTitle, modelTitle } from './titles';
 
 const chat = z.strictObject({
@@ -40,17 +38,17 @@ export function installChats() {
   });
 }
 
-type Change = { baseUrl: string; model: string; change: Saved | { id: string; title: string } | string };
+type Change = { turn?: Turn; baseUrl: string; model: string; change: Saved | { id: string; title: string } | string };
 function enqueue(data: Change, tabId: number) {
   const result = queue.then(() => update(data, tabId));
   queue = result.then(() => {}, () => {});
   return result;
 }
 
-export function recordChat(start: AgentStart, tabId: number, reply?: string) {
+export function recordChat(start: AgentStart, tabId: number, reply?: string, turn?: Turn) {
   const { baseUrl, model, chatId: id } = start;
   const messages = reply ? [...start.messages, { role: 'assistant' as const, content: reply }] : start.messages;
-  return enqueue({ baseUrl, model, change: { id, messages, updated: Date.now() } }, tabId);
+  return enqueue({ baseUrl, model, turn, change: { id, messages, updated: Date.now() } }, tabId);
 }
 
 // One short extra request per conversation, after its first reply. Failure keeps the local title.
@@ -90,24 +88,13 @@ async function update(data: Change, tabId: number) {
   let learned = 0;
   if (typeof change !== 'string') {
     const previous = stored.find(item => item.scope === scope && item.id === id);
-    const { learningEpoch, learnFacts } = await browser.storage.local.get(['learningEpoch', 'learnFacts']);
-    const epoch = typeof learningEpoch === 'string' ? learningEpoch : undefined;
-    const cues = epoch && previous?.epoch === epoch ? previous?.cues ?? [] : [];
     const input = change.messages.at(-2);
     const completed = change.messages.at(-1)?.role === 'assistant' && input?.role === 'user';
-    if (completed && learnFacts === true) {
-      const fact = statedFact(input.content);
-      if (fact && await learnNote(fact, 'chat-fact')) learned++;
-    }
-    if (completed && epoch) {
-      cues.push(signals(input.content));
-      if (cues.length === 4) {
-        for (const { note, count } of candidates(cues)) {
-          if (await learnNote(note, 'learned', count)) learned++;
-        }
-        cues.length = 0;
-      }
-    }
+    // Follow-up choices may be model-generated. Only the original user request
+    // is evidence, even when a selected option later appears as a user message.
+    const review = completed && data.turn ? await reviewTurn(data.turn, previous) : undefined;
+    learned = review?.learned ?? 0;
+    const { epoch, cues } = (completed ? review : previous) ?? {};
     kept.unshift({ ...change, title: previous?.title ?? localTitle(change.messages[0]!.content), ...(previous?.named && { named: true }), updated: Date.now(), scope, ...(epoch && { epoch }), cues });
   }
   await browser.storage.session.set({ [key]: kept.slice(0,12), ...(typeof change !== 'string' && { [pointer]: id }) });

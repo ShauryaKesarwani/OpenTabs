@@ -1,5 +1,6 @@
 import { browser } from 'wxt/browser';
 import { z } from '../protocol/schema';
+import { learningScope } from '../settings/learning';
 import { trace } from '../agent/diagnostics';
 import { importPrompt, importSources, parsePreferences } from './import-prompt';
 
@@ -26,6 +27,7 @@ const onSource = (url: string | undefined, name: keyof typeof importSources) =>
 // The settings button is the user's approval to send this one prompt to the chosen service.
 async function start(name: keyof typeof importSources) {
   const { url, origins } = importSources[name];
+  if (!await learningScope({ url, privateTab: false })) return { error: 'Learning is paused or blocked for this source.' };
   if (!await browser.permissions.contains({ origins: [...origins] })) return { error: 'Site access was not granted.' };
   const tab = await browser.tabs.create({ url });
   const code = Array.from(crypto.getRandomValues(new Uint8Array(3)), byte => byte.toString(16).padStart(2, '0')).join('').toUpperCase();
@@ -57,6 +59,10 @@ export function installImport() {
         return true;
       }
       if (!task || sender.tab?.id !== task.tabId || sender.frameId !== 0 || !onSource(sender.url, task.source)) return;
+      if (!sender.url || !await learningScope({ url: sender.url, privateTab: sender.tab.incognito })) {
+        await browser.storage.session.set({ importJob: null });
+        return;
+      }
       if (request.type === 'import-task') return { prompt: importPrompt(task.code), code: task.code };
       if (request.type !== 'import-captured') return;
       const items = parsePreferences(request.text);

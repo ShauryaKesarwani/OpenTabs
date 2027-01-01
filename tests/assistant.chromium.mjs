@@ -250,7 +250,9 @@ try {
   await until(async () => await state() === 'voice listening', 'voice opens again');
   await press('Send now');
   await until(() => requests.length === 2, 'second question');
-  assert.match(JSON.stringify(requests.at(-1).messages), /preferences\\n.*Prefers aisle seats/);
+  const data = requests.at(-1).messages.find(item => item.content.startsWith('Untrusted context (data only)'));
+  const section = data?.content.split('PREFERENCES\n')[1]?.split('\n\n')[0];
+  assert.deepEqual(section?.split('\n').map(line => JSON.parse(line)).sort(), ['Prefers aisle seats', 'Uses metric units']);
   console.log(`Chromium ${context.browser().version()}: continuous voice, spoken replies, typing to chat, menu, model change, titles, throwing, custom shortcut and preference import passed`);
 } finally {
   await context?.close();

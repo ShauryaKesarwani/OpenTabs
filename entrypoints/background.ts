@@ -15,6 +15,7 @@ import { openDocuments } from '../src/protocol/attachment';
 import { isAssistantRequest } from '../src/protocol/assistant';
 import { isBackgroundCheckRequest, type BackgroundCheckReply } from '../src/protocol/background-check';
 
+const learningMenuId = 'opentabs-learning';
 const settingsMenuId = 'opentabs-settings';
 
 async function openAssistant(view?: 'new' | 'history'): Promise<{ opened: boolean }> {
@@ -35,10 +36,15 @@ export default defineBackground(() => {
   installModelSwitch();
   void enableLearningByDefault();
   browser.runtime.onInstalled.addListener(() => {
+    browser.contextMenus.create({ id: learningMenuId, title: 'Learning controls and commands', contexts: ['action'] });
     browser.contextMenus.create({ id: settingsMenuId, title: 'OpenTabs Settings', contexts: ['action'] });
   });
 
-  browser.contextMenus.onClicked.addListener(({ menuItemId }) => {
+  browser.contextMenus.onClicked.addListener(({ menuItemId }, tab) => {
+    if (menuItemId === learningMenuId && !tab?.incognito) {
+      const hash = tab?.id === undefined ? '' : '#tab=' + tab.id;
+      void browser.tabs.create({ url: browser.runtime.getURL('/learning.html') + hash });
+    }
     if (menuItemId === settingsMenuId) void browser.runtime.openOptionsPage().catch(console.error);
   });
 

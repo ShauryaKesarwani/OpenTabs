@@ -93,6 +93,7 @@ export function ReadAloudFields({ values, onChange }: { values: ProviderSettings
     <label className="grid gap-1">Speed: {(tts.speed ?? 1).toFixed(1)}×
       <input type="range" min={.7} max={1.5} step={.1} value={tts.speed ?? 1} onChange={event => onChange({ ...tts, speed: Number(event.target.value) })} />
     </label>
+    {!device && <p>The browser may ask for access to the speech endpoint to list its voices or send sample text for playback.</p>}
     <div className="flex flex-wrap gap-2">
       {preset?.listed && <button type="button" onClick={() => void load()}>Load voices</button>}
       <button type="button" onClick={() => void test()}>Hear it</button>

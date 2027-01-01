@@ -1,6 +1,7 @@
 import { browser } from 'wxt/browser';
 import { sendToDocument } from './page-channel';
 import { tabPage } from './tab-list';
+import { discardApproved, DiscardError, reviewDiscard, UnclearTab } from './discard';
 import type { Action } from '../agent/tools';
 import type { Progress } from '../protocol/agent';
 import type { PageAction, ReadLevel } from '../protocol/page-tools';
@@ -21,6 +22,9 @@ const described = z.object({ label: z.string().min(1), role: z.string(), risk, s
 
 export class TaskError extends Error {}
 export class StaleTarget extends TaskError {}
+export class UncertainEffect extends TaskError {
+  constructor() { super('The page did not confirm the action. Check for changes before starting again.'); }
+}
 
 export type Scope = { tabId: number; windowId: number; url: string; documentKey: string; documentId?: string };
 export type Policy = { goal: string; said: string; memories: string[]; preferences: string[]; suspicious: boolean; links: string[];
@@ -36,7 +40,15 @@ export function browserExecutor(scope: Scope, signal: AbortSignal, policy: Polic
     { type: 'attach-once'; ticket: string; index: number; name: string; mime: string; bytes: string }) {
     signal.throwIfAborted();
     const tool = 'tool' in action ? action.tool : action.type;
-    const message = { type: 'agent-page', documentKey: scope.documentKey, action, taskId, resumeField: resumeFill(goal) };
+    const write = ['click', 'click_at', 'press', 'type', 'select', 'attach-once'].includes(tool);
+    if (write) {
+      const tab = await browser.tabs.get(scope.tabId);
+      if (!tab.active || tab.windowId !== scope.windowId || (tab.url && tab.url !== scope.url)) {
+        throw new StaleTarget('The active page changed before the action.');
+      }
+    }
+    const message = { type: 'agent-page', documentKey: scope.documentKey, action, taskId, resumeField: resumeFill(goal),
+      ...(write && { url: scope.url }) };
     let result: unknown;
     // The top frame checks its own document key, so a message can never reach a later page.
     // A missing response to a write is ambiguous and is never sent twice.
@@ -57,6 +69,7 @@ export function browserExecutor(scope: Scope, signal: AbortSignal, policy: Polic
     if (!result || typeof result !== 'object') {
       // A click or Enter that leaves the page often closes the channel before it can answer.
       if (tool === 'click' || tool === 'click_at' || tool === 'press' || tool === 'type') return { dispatched: true, unconfirmed: true };
+      if (write) throw new UncertainEffect();
       throw new TaskError('Lost contact with the page. Check for changes before retrying.');
     }
     if ('stale' in result) {
@@ -67,6 +80,7 @@ export function browserExecutor(scope: Scope, signal: AbortSignal, policy: Polic
     }
     if ('error' in result) {
       trace('page.reject', { tab: scope.tabId, tool, reason: 'verification' });
+      if (write) throw new UncertainEffect();
       if (tool === 'prepare-file') {
         throw new TaskError('Could not match one empty upload field. Choose it in Add files / Documents.');
       }
@@ -81,7 +95,8 @@ export function browserExecutor(scope: Scope, signal: AbortSignal, policy: Polic
   async function tabs(action: Extract<Action, { tool: 'tabs' }>) {
     if (!await browser.permissions.contains({ permissions: ['tabs'] })) return { error: 'Tab access required.' };
     const open = await browser.tabs.query({ windowId: scope.windowId });
-    return tabPage(open, action);
+    if (!await browser.permissions.contains({ permissions: ['tabs'] })) return { error: 'Tab access revoked.' };
+    return tabPage(open, action, scope.tabId);
   }
 
   // Only addresses the user or the page supplied are read without a review, as with navigate.
@@ -97,9 +112,21 @@ export function browserExecutor(scope: Scope, signal: AbortSignal, policy: Polic
     return urls.filter((item, index) => urls.findIndex(other => other.url === item.url) === index);
   }
 
+  function discardFailure(error: unknown): never {
+    signal.throwIfAborted();
+    throw new TaskError(error instanceof DiscardError ? error.message : 'Cannot check that tab for media or unsaved work. Left it loaded.');
+  }
+
   let reading: string[] = [];
   let opens: string | undefined;
   async function prompt(action: Action, preview = false): Promise<Progress['prompt']> {
+    if (action.tool === 'discard_tab') {
+      if (!goal || ![goal, said.split('\n').at(-1)!].some(text => text.toLowerCase().includes(action.query.toLowerCase()))) throw new TaskError('Ask the user for the tab title or site to unload.');
+      return reviewDiscard(browser, scope, action.query, signal).catch(error => {
+        if (error instanceof UnclearTab) return { kind: 'question' as const, text: error.message, choices: [] };
+        return discardFailure(error);
+      });
+    }
     if (action.tool === 'ask') return { kind: 'question', text: action.question, choices: action.choices ?? [] };
     let text: string;
     let destination: string | undefined;
@@ -178,6 +205,9 @@ export function browserExecutor(scope: Scope, signal: AbortSignal, policy: Polic
   }
 
   async function execute(action: Exclude<Action, { tool: 'screenshot' }>, requested?: Progress['prompt'], answer?: string) {
+    if (action.tool === 'discard_tab') {
+      return discardApproved(browser, scope, action.query, signal, requested, answer).catch(discardFailure);
+    }
     if (action.tool === 'attach') {
       const approval = requested?.attachment;
       if (requested?.kind !== 'attachment' || !approval || !answer ||
@@ -208,7 +238,8 @@ export function browserExecutor(scope: Scope, signal: AbortSignal, policy: Polic
     switch (action.tool) {
       case 'ask': return { answer };
       case 'todos': return { updated: true };
-      case 'tabs': return tabs(action);
+      // Fetch just before the next provider call. Never replay tab metadata in step history.
+      case 'tabs': return { requested: true };
       case 'read_pages': return readPages(reading, scope.windowId, taskId, signal, action.query);
       case 'wait':
         await new Promise<void>((resolve, reject) => {
@@ -248,9 +279,10 @@ export function browserExecutor(scope: Scope, signal: AbortSignal, policy: Polic
     }
     return { origin, currentPage };
   }
-  async function recentTabs() {
+  async function recentTabs(lookup?: Extract<Action, { tool: 'tabs' }>) {
+    if (lookup) return tabs(lookup);
     const result = await tabs({ tool: 'tabs' });
-    return 'tabs' in result ? result.tabs.slice(0, 10) : undefined;
+    return 'tabs' in result ? result.tabs : undefined;
   }
   return { observe, execute, prompt, recentTabs, settle: () => page({ tool: 'settle' }) };
 }

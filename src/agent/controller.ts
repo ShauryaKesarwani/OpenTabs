@@ -5,16 +5,17 @@ import { DecisionError } from '../providers/decision';
 import { contextWindow, modelSupport } from '../providers/model-catalog';
 import { fittingDetail } from './compact';
 import { getPageDetail } from '../settings/preferences';
-import { previewScreen } from '../browser/screenshot';
+import { currentScreen, previewScreen } from '../browser/screenshot';
 import { getProviderSettings } from '../settings/provider';
 import { canShareContext, ensureAccess, hasAccess } from '../settings/browser-context';
-import { browserExecutor, StaleTarget, TaskError, type Scope } from '../browser/agent-executor';
+import { browserExecutor, StaleTarget, TaskError, UncertainEffect, type Scope } from '../browser/agent-executor';
 import { AccountError } from '../providers/accounts';
 import { BudgetError } from '../providers/budget';
-import { matchesFact, resumeFill } from '../documents/profile';
+import { matchesFact, profileGrant, resumeFill } from '../documents/profile';
 import { listDocuments } from '../documents';
 import { readDocuments, DocumentReadError } from '../documents/retry';
-import { learnNote, remember, relevantMemories } from '../memory';
+import { getPolicy, learningScope, type LearningScope } from '../settings/learning';
+import { remember, relevantMemories, reviewNewTab } from '../memory';
 import { completedSteps, controls, localSearch, maxRepeats, nextDecision, repeats, type Context, type Decision, type Planned } from './loop';
 import { canRestart, checkpoint as save, recoverCheckpoints } from './checkpoint';
 import { matches, resumedContext, type Continuation, type Navigation } from './continuation';
@@ -24,12 +25,12 @@ import { ping } from '../browser/page-channel';
 import { openPanel } from '../browser/open-panel';
 import { nameChat, recordChat } from './chats';
 import { trace } from './diagnostics';
-import { suspiciousPage } from './routine';
+import { screenshotRequest, suspiciousPage } from './routine';
 import { getInstructions, getSkills } from '../skills';
 import { relevantSkills } from '../skills/format';
 import type { ReadLevel } from '../protocol/page-tools';
 
-type Pending = Planned & Progress & { captcha?: boolean };
+type Pending = Planned & Progress & { captcha?: boolean; expired?: boolean };
 type Task = {
   start: AgentStart;
   goal: string;
@@ -41,12 +42,17 @@ type Task = {
   todos: string[];
   deadline: number;
   privateTab: boolean;
+  learning?: LearningScope;
+  requestedTab?: string;
+  resumeGrant?: string;
   stopped?: boolean;
   failures: number;
   // The model's choice for the pages that follow, from read with keep.
   level?: ReadLevel;
   // The site whose screen the user shared for the whole task.
   screen?: string;
+  // Unlike scope this must never follow a navigation while a picture is under review.
+  capture?: Scope;
   // The model refused an image, so stop offering the screenshot.
   blind?: boolean;
   // True while a step runs and settles. Page changes are then the step's own outcome.
@@ -67,7 +73,7 @@ const finished = new Map<number, Task>();
 
 function checkpoint(task: Task, state: string) {
   trace('task.' + state, { task: task.start.taskId.slice(0, 8), tab: task.scope.tabId, step: completedSteps(task.context) });
-  return save(task.scope.tabId, task.start.taskId, completedSteps(task.context), state);
+  return save(task.scope.tabId, task.start.taskId, completedSteps(task.context), state, task.scope.documentKey);
 }
 
 function cancel(task: Task, reason: string) {
@@ -209,10 +215,11 @@ async function act(task: Task, pending: Pending, answer?: string): Promise<Agent
   // A queued write or an approval can outlive the document's sharing grant.
   if (resumeFill(task.goal) && action.tool === 'type') {
     const profiles = await readDocuments(listDocuments, task.abort.signal);
-    if (task.privateTab || !label || !matchesFact(profiles, label, action.text)) {
+    if (task.privateTab || !label || !task.resumeGrant || task.resumeGrant !== profileGrant(profiles) || !matchesFact(profiles, label, action.text)) {
       throw new TaskError('No matching shared resume fact. Review Documents and check the remaining fields.');
     }
   }
+  if (pending.expired) throw new TaskError('Approval expired when you switched tabs. Review the page before starting again.');
   await checkpoint(task, `before:${action.tool}`);
   if (pending.captcha) {
     context.observation = undefined;
@@ -224,7 +231,10 @@ async function act(task: Task, pending: Pending, answer?: string): Promise<Agent
     if (action.tool === 'screenshot') {
       const settings = await getProviderSettings();
       if ((!prompt?.automatic && answer !== 'Share once' && answer !== 'Share for this task') || !prompt?.preview || prompt.destination !== settings?.baseUrl ||
-          !context.canCapture || task.privateTab) throw new TaskError('Screenshot approval expired.');
+          settings?.model !== start.model || !context.canCapture || task.privateTab || !task.capture ||
+          !await currentScreen(task.capture)) throw new TaskError('Screenshot approval expired.');
+      // A batched action cannot be based on a picture the model hasn't seen yet.
+      task.queue = [];
       context.screenshot = prompt.preview;
       if (answer === 'Share for this task') task.screen = new URL(scope.url).origin;
       result = { image: 'attached' };
@@ -232,14 +242,13 @@ async function act(task: Task, pending: Pending, answer?: string): Promise<Agent
       const tools = executorFor(task);
       result = await tools.execute(action, prompt, answer);
       task.acted = Date.now();
-      const target = result as { tabId?: number; url?: string; failed?: string } | undefined;
+      const target = result as { tabId?: number; url?: string; failed?: string; unconfirmed?: boolean } | undefined;
       if (typeof target?.tabId === 'number' && typeof target.url === 'string') {
         // A page or provider opening a tab on its own is not a preference signal.
         if (!task.privateTab && action.tool === 'navigate' && action.newTab && target.tabId !== scope.tabId &&
             /\bin a new tab[.!]?$/i.test(task.goal) && !/\b(no|not|never|avoid|don't)\b/i.test(task.goal)) {
-          void browser.storage.local.get('learnNavigation').then(data => {
-            if (data.learnNavigation === true) return learnNote('Prefer opening links in new tabs.', 'navigation');
-          }).catch(() => {});
+          task.requestedTab = target.url;
+          await reviewNewTab(task.learning, scope.url, target.url).catch(() => {});
         }
         if ((action.tool === 'navigate' || action.tool === 'switch_tab') && (answer === 'Allow & pause' || task.privateTab)) {
           return await pause(task, action, id, { tabId: target.tabId, url: target.url });
@@ -249,7 +258,10 @@ async function act(task: Task, pending: Pending, answer?: string): Promise<Agent
         else await leave(task, target.url);
       }
       if (['click','click_at','press','type','select','navigate','switch_tab','wait'].includes(action.tool)) {
+        // A lost reply can mean the action navigated. Only a verified arrival allows
+        // further planning. An unchanged page is no evidence that a write did nothing.
         const moved = await settle(task);
+        if (target?.unconfirmed && !moved) throw new UncertainEffect();
         if (task.privateTab && scope.documentKey !== start.documentKey) {
           await cancel(task, 'private navigation');
           return { text: 'Navigation requested. Task ended in private browsing.' };
@@ -267,13 +279,13 @@ async function act(task: Task, pending: Pending, answer?: string): Promise<Agent
       if (target?.failed && resumeFill(task.goal) && action.tool === 'type') {
         throw new TaskError('Could not verify the reviewed resume field. Check it before trying again.');
       }
-      if (target?.failed) task.queue = [];
+      if (target?.failed || action.tool === 'tabs') task.queue = [];
     }
     task.failures = result && typeof result === 'object' && 'failed' in result ? task.failures + 1 : 0;
   } catch (error) {
     task.abort.signal.throwIfAborted();
     // A reviewed action with an unknown outcome is never followed by another attempt.
-    if (!(error instanceof TaskError) || error instanceof Unreachable || (prompt && !prompt.automatic && !(error instanceof StaleTarget))) throw error;
+    if (!(error instanceof TaskError) || error instanceof UncertainEffect || error instanceof Unreachable || (prompt && !prompt.automatic && !(error instanceof StaleTarget))) throw error;
     result = { failed: error.message };
     trace('step.failed', { tab: scope.tabId, tool: action.tool, reason: error instanceof StaleTarget ? 'stale' : 'page-operation' });
     task.failures++;
@@ -333,13 +345,26 @@ function queued(task: Task): Planned | undefined {
   task.queue = [];
 }
 
-async function decide(task: Task, settings: NonNullable<Awaited<ReturnType<typeof getProviderSettings>>>): Promise<Decision> {
+async function decide(task: Task, settings: NonNullable<Awaited<ReturnType<typeof getProviderSettings>>>, labels: string[]): Promise<Decision> {
   const { context, abort: { signal }, scope } = task;
-  const provider = agentProvider(settings);
+  // An outage or response repair can keep a serialized request alive after a
+  // correction. Never resend a snapshot that no longer matches local grants.
+  const provider = agentProvider(settings, async () => {
+    if (!context.memories.length && !context.preferences?.length) return;
+    const current = await relevantMemories(task.goal, labels, signal);
+    if (current.grant !== task.resumeGrant || JSON.stringify(current.memories) !== JSON.stringify(context.memories) ||
+        JSON.stringify(current.preferences) !== JSON.stringify(context.preferences)) {
+      throw new TaskError('Shared knowledge changed. Review it before starting again.');
+    }
+  });
   try {
     for (let attempt = 1; ; attempt++) {
-      try { return await nextDecision(context, provider, signal); }
-      catch (error) {
+      try {
+        if (context.screenshot && (!task.capture || !context.canCapture || !await currentScreen(task.capture))) {
+          throw new TaskError('Screenshot approval expired. Check the active tab and permissions.');
+        }
+        return await nextDecision(context, provider, signal);
+      } catch (error) {
         if (!(error instanceof DecisionError)) throw error;
         trace('provider.reject', { reason: error.reason, tab: scope.tabId, attempt });
         if (attempt === 4 || (!context.browserMode && attempt === 2)) throw new TaskError(error.message);
@@ -353,15 +378,28 @@ async function decide(task: Task, settings: NonNullable<Awaited<ReturnType<typeo
       }
     }
   } finally {
+    task.capture = undefined;
     context.correction = undefined;
   }
 }
 
-// The user opens a site once. Later pictures and moves on it need no further questions.
+// Freeze the target before permission UI can move focus. Never follow a redirect into a capture.
 async function look(task: Task) {
   const { scope, abort: { signal } } = task;
+  const target = { ...scope };
+  await checkpoint(task, 'before:screenshot');
   if (!await ensureAccess('screen', signal)) return;
-  return previewScreen(scope, signal).catch(() => { signal.throwIfAborted(); return undefined; });
+  task.capture = target;
+  try {
+    const preview = await previewScreen(target, signal);
+    if (!await currentScreen(target)) throw Error('Tab changed');
+    signal.throwIfAborted();
+    return preview;
+  } catch {
+    task.capture = undefined;
+    signal.throwIfAborted();
+    return;
+  }
 }
 const visual = ({ action }: { action: { tool: string; id?: string } }) => action.tool === 'click_at' || (action.tool === 'press' && !action.id);
 
@@ -394,16 +432,25 @@ async function plan(task: Task): Promise<AgentReply | Pending> {
     // Local planning only starts a task. After any failure the model takes over with the evidence.
     const local = start.browserMode && !task.privateTab && !suspicious && !context.screenshot && !task.failures &&
       !task.queue.length;
-    let decision: Decision | undefined = queued(task) ?? (local ? localSearch(context, task.goal) : undefined);
+    context.canCapture = start.browserMode && !task.privateTab && !task.blind &&
+      modelSupport(settings.baseUrl, settings.chatMetadata ?? { id: settings.model }, 'imageInput')?.supported !== false;
+    const explicit = start.browserMode && !completedSteps(context) && screenshotRequest(task.goal);
+    if (explicit && !context.canCapture) throw new TaskError('Screenshots need a regular tab and a model with image input.');
+    let decision: Decision | undefined = explicit ? { id: 'local_screen', action: { tool: 'screenshot' } }
+      : queued(task) ?? (local ? localSearch(context, task.goal) : undefined);
     if (decision) trace('step.local', { tab: scope.tabId, tool: 'action' in decision ? decision.action.tool : undefined });
     else {
-      const first = !context.steps.length;
+      const lastStep = context.steps.at(-1);
+      const lookup = lastStep?.action.tool === 'tabs' && lastStep.result && typeof lastStep.result === 'object' &&
+        'requested' in lastStep.result ? lastStep.action : undefined;
       const labels = suspicious ? [] : controls(context).filter(e => !e.filled && e.role === 'textbox').map(e => e.label);
-      const [known, tabs, instructions, skills] = await Promise.all([
-        task.privateTab ? { preferences: [], memories: [] } : relevantMemories(task.goal, labels, signal),
-        start.browserMode && !task.privateTab && first ? executorFor(task).recentTabs() : undefined,
-        getInstructions(), getSkills(),
+      const [known, tabs, instructions, skills, policy] = await Promise.all([
+        task.privateTab ? { preferences: [], memories: [], grant: undefined } : relevantMemories(task.goal, labels, signal),
+        start.browserMode && !task.privateTab && (!lastStep || lookup) ? executorFor(task).recentTabs(lookup) : undefined,
+        getInstructions(), getSkills(), getPolicy().catch(() => undefined),
       ]);
+      task.resumeGrant = known.grant;
+      context.personality = policy?.personality;
       context.instructions = instructions;
       context.skills = relevantSkills(skills, task.goal, start.browserMode ? scope.url : undefined);
       ({ preferences: context.preferences, memories: context.memories } = known);
@@ -411,14 +458,12 @@ async function plan(task: Task): Promise<AgentReply | Pending> {
       const current = await getProviderSettings();
       if (!current || current.baseUrl !== settings.baseUrl || current.model !== settings.model ||
           current.apiKey !== settings.apiKey || (start.browserMode && !await canShareContext())) throw new Error('Settings changed');
-      context.canCapture = start.browserMode && !task.privateTab &&
-        modelSupport(settings.baseUrl, settings.chatMetadata ?? { id: settings.model }, 'imageInput')?.supported !== false && !task.blind;
       // After a move in a game the model needs the new picture, not another request for one.
       const last = context.steps.at(-1);
       if (context.canCapture && !suspicious && !context.screenshot && last && visual(last) && task.screen === new URL(scope.url).origin) {
         context.screenshot = await look(task);
       }
-      decision = await decide(task, settings);
+      decision = await decide(task, settings, labels);
       await task.relocating;
       // This answer described a page that is gone.
       if (task.moved) continue;
@@ -451,7 +496,9 @@ async function plan(task: Task): Promise<AgentReply | Pending> {
       skip('Already tried several times without progress. Choose a different way or finish.');
       continue;
     }
-    if ((action.tool === 'tabs' || action.tool === 'switch_tab') && !await ensureAccess('tabs', signal)) {
+    const tabTool = action.tool === 'tabs' || action.tool === 'switch_tab' || action.tool === 'discard_tab';
+    if (tabTool && task.privateTab) { skip('Tab tools are disabled in private tabs.'); continue; }
+    if (tabTool && !await ensureAccess('tabs', signal)) {
       skip('The user did not allow tab access. Continue without other tabs.');
       if (++task.failures >= maxFailures) throw new TaskError('Tab access was not granted.');
       continue;
@@ -470,13 +517,18 @@ async function plan(task: Task): Promise<AgentReply | Pending> {
       const preview = context.canCapture && !task.privateTab ? await look(task) : undefined;
       if (!preview) {
         trace('screen.unavailable', { tab: scope.tabId, reason: 'access-or-viewport' });
-        skip('Screenshot unavailable. Use the listed controls and text.');
+        const hint = import.meta.env.FIREFOX
+          ? 'Check screen access, open OpenTabs from the toolbar on this tab and try again.'
+          : 'Check screen access and keep the tab active and still.';
+        if (explicit) throw new TaskError(`No screenshot shared. ${hint}`);
+        task.blind = true;
+        skip(`Screenshot unavailable. Use the listed controls and text. If an image is essential: ${hint}`);
         continue;
       }
       const { origin } = new URL(scope.url);
       prompt = { kind: 'approval', preview, destination: settings.baseUrl, choices: ['Share for this task','Share once','Decline'],
         automatic: task.screen === origin && !suspicious,
-        text: `Let ${new URL(settings.baseUrl).hostname} see this picture of ${origin}? Check for private information outside the masked fields. ` +
+        text: `Share this PNG of ${origin} with ${settings.model} at ${settings.baseUrl}? Check for private information outside the masked fields. ` +
           '“For this task” also shares later pictures of this site and lets OpenTabs click inside its games and canvas.' };
     } else {
       try { prompt = await executorFor(task).prompt(action); }
@@ -488,6 +540,14 @@ async function plan(task: Task): Promise<AgentReply | Pending> {
         context.observation = undefined;
         continue;
       }
+    }
+    // A clarification can only record an answer. A new unique match and a
+    // separate unload approval are required before the native call.
+    if (action.tool === 'discard_tab' && prompt?.kind === 'question') {
+      task.queue = [];
+      await checkpoint(task, 'awaiting user');
+      return { action: { tool: 'ask', question: prompt.text }, id, prompt, todos: task.todos,
+        turn: crypto.randomUUID(), status: 'Waiting for a tab title or site', usage: context.usage };
     }
     trace('decision', { tab: scope.tabId, tool: action.tool, automatic: !prompt || !!prompt.automatic });
     const waiting = prompt && !prompt.automatic;
@@ -503,7 +563,10 @@ async function run(task: Task, pending?: Pending, answer?: string) {
   try {
     const { start, scope } = task;
     if (!pending && !completedSteps(task.context)) {
-      if (!task.privateTab) await recordChat(start, scope.tabId);
+      if (!task.privateTab) {
+        if (!start.reconnect) task.learning = await learningScope({ url: scope.url, privateTab: false }).catch(() => undefined);
+        await recordChat(start, scope.tabId);
+      }
       await checkpoint(task, 'started');
     }
     if (start.browserMode && !(pending ? await canShareContext() : await ensureAccess('page', task.abort.signal))) {
@@ -535,7 +598,12 @@ async function run(task: Task, pending?: Pending, answer?: string) {
       : 'Task interrupted. Check the page, provider settings and tool support before retrying.' });
   }
   if (!task.privateTab && 'text' in reply && !reply.transferred) {
-    const saved = await recordChat(task.start, task.scope.tabId, reply.text).catch(() => undefined);
+    const tab = await browser.tabs.get(task.scope.tabId).catch(() => undefined);
+    const turn = task.learning && tab?.incognito === false && (!tab.url || tab.url === task.scope.url) ? {
+      source: task.learning, goal: task.goal, destination: task.scope.url, newTab: task.requestedTab,
+      tools: task.context.steps.map(step => step.action.tool),
+    } : undefined;
+    const saved = await recordChat(task.start, task.scope.tabId, reply.text, turn).catch(() => undefined);
     if (!saved) reply.notice = 'Could not save the reply in History.';
     else if ('learned' in saved && saved.learned) reply.notice = 'New local memories to review in Settings → Memories.';
   }
@@ -572,6 +640,21 @@ export function installAgent() {
       interrupt(task.scope.tabId);
     }
   });
+  // Removing access cancels in-flight work as well as outstanding reviews. Regranting
+  // access must never revive a turn or a task-wide screen grant.
+  browser.permissions.onRemoved.addListener(() => {
+    for (const task of tasks.values()) if (task.start.browserMode) interrupt(task.scope.tabId);
+  });
+  function reviewing(task: Task) {
+    return task.capture || (task.pending?.prompt && task.pending.prompt.kind !== 'question');
+  }
+  browser.tabs.onActivated.addListener(({ tabId, windowId }) => {
+    for (const task of tasks.values()) {
+      if (task.scope.windowId !== windowId || task.scope.tabId === tabId || !reviewing(task)) continue;
+      if (task.capture) interrupt(task.scope.tabId);
+      else if (task.pending) task.pending.expired = true;
+    }
+  });
   // Outside a step the page moved on its own: a late redirect, a route change or the user.
   async function relocate(task: Task) {
     const { scope } = task;
@@ -603,7 +686,9 @@ export function installAgent() {
   }
   browser.tabs.onUpdated.addListener((id, change) => {
     const task = tasks.get(id);
-    if (!task || task.busy || task.relocating || !(change.url || change.status === 'loading')) return;
+    if (!task || !(change.url || change.status === 'loading')) return;
+    if (reviewing(task) && (change.status === 'loading' || change.url !== task.scope.url)) return interrupt(id);
+    if (task.busy || task.relocating) return;
     task.relocating = relocate(task).catch(() => { if (tasks.get(task.scope.tabId) === task) interrupt(task.scope.tabId); })
       .finally(() => { task.relocating = undefined; });
   });
@@ -624,7 +709,8 @@ export function installAgent() {
     const request = parsed.data;
     if (request.type === 'remember') {
       if (tab.incognito) { respond({ error: 'Memory is disabled in private tabs.' }); return; }
-      void remember(request.text).then(() => respond({ text: 'Saved locally in Settings.' }),
+      void remember(request.text, { url: sender.url, privateTab: tab.incognito }).then(saved =>
+        respond(saved ? { text: 'Saved locally in Settings.' } : { error: 'Learning is paused or blocked here.' }),
         () => respond({ error: 'Could not save this memory.' }));
       return true;
     }
@@ -714,6 +800,11 @@ export function installAgent() {
         return true;
       }
       if (task.pending?.turn !== request.turn) { respond({ error: 'Expired step.' }); return; }
+      if (reviewing(task) && (!tab.active || task.scope.windowId !== scope.windowId || task.scope.url !== scope.url)) {
+        interrupt(tabId);
+        respond({ error: 'Approval expired. Review the active page before trying again.' });
+        return;
+      }
       pending = task.pending;
       task.pending = undefined;
     }
@@ -721,7 +812,9 @@ export function installAgent() {
     active.waiter = { key: request.documentKey, respond };
     void recovered.then(async () => {
       if (request.type === 'agent-start' && request.reconnect) {
-        if (!await canRestart(tabId, request.taskId)) {
+        const here = await ping(tabId);
+        if (!tab.active || !here || here === 'busy' || here.documentKey !== request.documentKey ||
+            here.url !== request.pageUrl || !await canRestart(tabId, request.taskId, request.documentKey)) {
           await cancel(active, 'reconnect refused');
           return deliver(active, { error: 'The worker disconnected after planning. Check for changes before retrying.' });
         }

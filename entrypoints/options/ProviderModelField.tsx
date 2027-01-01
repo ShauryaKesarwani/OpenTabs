@@ -62,6 +62,7 @@ export function ProviderModelField({ endpoint, model, label, required, metadata,
         onChange={(event) => onChange(event.target.value)} />
     </label>
     {model.trim() && <ModelBadges url={endpoint.baseUrl} model={selected} />}
+    {endpoint.baseUrl !== google && <p className="text-xs">The browser may ask to allow this endpoint so OpenTabs can fetch its model list.</p>}
     {endpoint.baseUrl !== google && <div className="flex flex-wrap gap-2">
       <button type="button" disabled={pending} onClick={() => void query(true)}>Load models</button>
       <button type="button" disabled={pending} onClick={() => void query(false)}>Check connection</button>

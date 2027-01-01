@@ -202,7 +202,7 @@ export function createPageTools(preview?: (target: { getBoundingClientRect(): DO
       const editing = action.tool === 'type' || action.tool === 'select' || (action.tool === 'describe' && !!action.preview);
       const reason = !previous ? 'expired-id' : !previous.element.isConnected ? 'removed' : !current ? 'eligibility'
         : current.role !== previous.role || current.risk !== previous.risk || current.submitRisk !== previous.submitRisk ||
-          current.href !== previous.href ? 'identity'
+          current.href !== previous.href || current.group !== previous.group ? 'identity'
         : resumeField && current.label !== previous.label ? 'identity'
         : editing && current.original !== previous.original ? 'value' : undefined;
       if (!previous || !current || reason) {
@@ -211,7 +211,8 @@ export function createPageTools(preview?: (target: { getBoundingClientRect(): DO
       }
       if (action.tool === 'describe') {
         if (action.preview) preview?.(current.point, action.preview);
-        return { label: current.label, role: current.role, risk: current.risk, paymentPage: hasPaymentForm(),
+        return { label: current.group ? `${current.group} / ${current.label}` : current.label,
+          role: current.role, risk: current.risk, paymentPage: hasPaymentForm(),
           ...(current.submitRisk && { submitRisk: current.submitRisk }), ...(current.option && { option: true }),
           ...(current.href && { href: current.href }), ...(current.blank && { blank: true }),
           ...(current.options && { options: previous.options }) };
@@ -247,7 +248,8 @@ export function createPageTools(preview?: (target: { getBoundingClientRect(): DO
           return { failed: 'Choose an empty native field that fits this value.' };
         }
         focusOn(field);
-        if (focused() !== field || inspectTarget(field)?.label !== current.label || field.value) {
+        const latest = inspectTarget(field);
+        if (focused() !== field || latest?.label !== current.label || latest.group !== current.group || field.value) {
           return { failed: 'The reviewed field changed.' };
         }
         enterText(field, action.text);

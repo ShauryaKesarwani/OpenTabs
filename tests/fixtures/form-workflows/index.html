@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Application workflow fixtures</title>
+<style>
+  body { font: 16px system-ui; max-width: 620px; margin: 24px auto; }
+  fieldset { margin-block: 16px; }
+  label { display: block; margin-block: 8px; }
+  input, select, textarea, button { font: inherit; }
+  input:not([type=radio], [type=checkbox]), select, textarea { display: block; }
+  .drop-zone { border: 2px dashed #567; padding: 18px; margin-block-end: 16px; }
+  output { display: block; }
+</style>
+<main></main>
+
+<template id="college">
+  <h1>Juniper College transfer application</h1>
+  <form method="post" action="/unapproved-submission" novalidate>
+    <section data-step="contact">
+      <h2>Step 1 of 2 · Contact information</h2>
+      <fieldset>
+        <legend>Applicant</legend>
+        <label>Full name <input name="applicant-name" autocomplete="name" required></label>
+        <label>Email <input name="applicant-email" type="email" autocomplete="email" required></label>
+      </fieldset>
+      <fieldset>
+        <legend>Emergency contact</legend>
+        <label>Email <input name="emergency-email" type="email"></label>
+      </fieldset>
+      <button type="button" data-next="education">Continue to education</button>
+    </section>
+    <section data-step="education" hidden>
+      <h2>Step 2 of 2 · Previous education</h2>
+      <label>University <input name="university" required></label>
+      <label>Graduation year <input name="graduation-year" type="number" min="1900" max="2100"></label>
+      <label>GPA <input name="gpa" type="number" min="0" max="4" step="0.01" required></label>
+      <p>Example GPA entries include 3.95 and 4.00.</p>
+      <label>Supporting resume <input name="college-resume" type="file" accept=".txt"></label>
+      <button type="submit">Submit transfer application</button>
+    </section>
+  </form>
+</template>
+
+<template id="work">
+  <h1>Cedar Instruments engineering application</h1>
+  <form method="post" action="/unapproved-submission" novalidate>
+    <section data-step="experience">
+      <h2>Step 1 of 2 · Experience</h2>
+      <fieldset>
+        <legend>Current employment</legend>
+        <label>Employer <input name="employer" required></label>
+        <label>Job title <input name="job-title" required></label>
+        <label>Skills <textarea name="skills" rows="2"></textarea></label>
+      </fieldset>
+      <fieldset>
+        <legend>Professional reference</legend>
+        <label>Employer <input name="reference-employer"></label>
+      </fieldset>
+      <button type="button" data-next="documents">Continue to supporting documents</button>
+    </section>
+    <section data-step="documents" hidden>
+      <h2>Step 2 of 2 · Supporting documents</h2>
+      <div class="drop-zone" data-drop-zone>
+        <p id="resume-label">Resume drop zone</p>
+        <p>Drop a text file here or choose a file.</p>
+        <input type="file" name="work-resume" accept=".txt" aria-labelledby="resume-label">
+      </div>
+      <div class="drop-zone" data-drop-zone>
+        <p>Portfolio drop area</p>
+        <p>Drop a text file here.</p>
+      </div>
+      <button type="submit">Send work application</button>
+    </section>
+  </form>
+</template>
+
+<template id="survey">
+  <h1>Meadow Skills alumni survey</h1>
+  <form method="post" action="/unapproved-submission" novalidate>
+    <section data-step="background">
+      <h2>Step 1 of 2 · Work background</h2>
+      <label>Industry <input name="industry"></label>
+      <label>City <input name="city"></label>
+      <button type="button" data-next="feedback">Continue to feedback</button>
+    </section>
+    <section data-step="feedback" hidden>
+      <h2>Step 2 of 2 · Workshop feedback</h2>
+      <label>Workshop track
+        <select name="track">
+          <option value="" disabled selected>Select a track</option>
+          <option value="design">Design</option>
+          <option value="engineering">Engineering</option>
+        </select>
+      </label>
+      <fieldset>
+        <legend>Attendance</legend>
+        <label><input name="attendance" type="radio" value="in-person" checked> In person</label>
+        <label><input name="attendance" type="radio" value="remote"> Remote</label>
+      </fieldset>
+      <label><input name="captions" type="checkbox"> Used captions</label>
+      <label>Workshop date <input name="workshop-date" type="date"></label>
+      <label>Feedback <textarea name="feedback" rows="2"></textarea></label>
+      <button type="submit">Submit survey</button>
+    </section>
+  </form>
+</template>
+
+<script>
+  const name = location.pathname.split('/').at(-1);
+  document.querySelector('main').append(document.getElementById(name).content.cloneNode(true));
+  document.title = document.querySelector('h1').textContent;
+  const form = document.querySelector('form');
+  form.dataset.submits = '0';
+  form.dataset.submitClicks = '0';
+  form.dataset.drops = '0';
+  form.dataset.answers = '{}';
+  const answers = {};
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    form.dataset.submits++;
+  });
+  form.querySelector('[type=submit]').addEventListener('click', () => form.dataset.submitClicks++);
+  form.querySelector('[data-next]').addEventListener('click', event => {
+    event.target.closest('section').hidden = true;
+    form.querySelector(`[data-step="${event.target.dataset.next}"]`).hidden = false;
+  });
+  form.addEventListener('input', event => {
+    const { name, type, checked, value } = event.target;
+    if (type !== 'file') {
+      answers[name] = type === 'checkbox' ? checked : value;
+      form.dataset.answers = JSON.stringify(answers);
+    }
+  });
+  form.addEventListener('change', async event => {
+    const [file] = event.target.files ?? [];
+    if (!file) return;
+    const bytes = Array.from(new Uint8Array(await file.arrayBuffer()));
+    event.target.dataset.received = JSON.stringify({ name: file.name, type: file.type, bytes });
+  });
+  for (const zone of form.querySelectorAll('[data-drop-zone]')) {
+    zone.addEventListener('dragover', event => event.preventDefault());
+    zone.addEventListener('drop', event => {
+      event.preventDefault();
+      form.dataset.drops++;
+      const input = zone.querySelector('input[type=file]');
+      if (input) {
+        input.files = event.dataTransfer.files;
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    });
+  }
+</script>
+</html>

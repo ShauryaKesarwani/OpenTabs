@@ -117,6 +117,10 @@ export default defineContentScript({
         return;
       }
       if (message?.type === 'agent-page' && message.documentKey === documentKey) {
+        if (message.url && message.url !== location.href) {
+          respond({ stale: true });
+          return;
+        }
         if (message.action?.tool === 'screen-masks') {
           const masks = [...sensitiveAreas(), ...[...assistantContainer?.querySelectorAll('.chat-panel,.voice-card,.menu,.character') ?? []].map(node => node.getBoundingClientRect())].filter(r =>
             r.width && r.height && r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight)

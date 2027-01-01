@@ -26,3 +26,9 @@ export function literalQuery(goal: string) {
   if (!query || /\b(and|then|on|using|via|open|visit|google|bing|summarize|compare|click|instead|don't|not)\b|[,.()]/i.test(query)) return;
   if (requestedQuery(goal, query)) return query;
 }
+
+// Only explicit visible-page requests skip the first provider call. Leave compound
+// instructions, quoted text and references to desktop capture to the planner.
+export function screenshotRequest(goal: string) {
+  return /^(?:please )?(?:(?:take|capture|show me) (?:a )?)?(?:png )?screen ?shot(?: of (?:this|the current|the visible) (?:page|tab))?[.!?]?$/i.test(goal.trim());
+}

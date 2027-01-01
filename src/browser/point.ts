@@ -50,8 +50,11 @@ const fields = 'input,select,textarea,[contenteditable],[data-private],[data-sen
 
 // Hidden in every picture of the page: form fields, video and frames of other sites.
 // Drawings and the page's own frames stay visible, because a game or a map is what the picture is for.
-export function sensitiveAreas(root: Document = document, left = 0, top = 0): DOMRect[] {
+export function sensitiveAreas(root: Document | ShadowRoot = document, left = 0, top = 0): DOMRect[] {
   const areas = [...root.querySelectorAll(`${fields},video`)].map(node => node.getBoundingClientRect());
+  for (const host of root.querySelectorAll('*')) {
+    if (host.shadowRoot) areas.push(...sensitiveAreas(host.shadowRoot));
+  }
   for (const frame of root.querySelectorAll('iframe,frame')) {
     const rect = frame.getBoundingClientRect();
     if (!rect.width || !rect.height) continue;

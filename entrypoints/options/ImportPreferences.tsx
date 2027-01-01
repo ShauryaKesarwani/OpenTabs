@@ -6,30 +6,34 @@ import { importPrompt, importSources, parsePreferences, type ImportSource } from
 
 export function ImportPreferences({ onSaved }: { onSaved: () => void }) {
   const [items, setItems] = useState<{ text: string; keep: boolean }[]>();
+  const [source, setSource] = useState<ImportSource>();
   const [share, setShare] = useState(true);
   const [waiting, setWaiting] = useState(false);
   const [manual, setManual] = useState(false);
   const [pasted, setPasted] = useState('');
   const [status, setStatus] = useState('');
 
-  function review(list: string[]) {
+  function review(list: string[], source?: ImportSource) {
+    setSource(source);
     setWaiting(false);
     setItems(list.map(text => ({ text, keep: true })));
     setStatus(list.length ? '' : 'That answer had no preferences to import.');
   }
 
   useEffect(() => {
-    async function load() {
+    async function load(showReview: boolean) {
       const saved = await browser.storage.session.get(['importReview', 'importJob']);
       const job = saved.importJob as { until: number } | null | undefined;
       setWaiting(!!job && job.until > Date.now());
       const found = importReview.safeParse(saved.importReview).data;
       if (!found) return;
-      review(found.items);
-      document.getElementById('memories')?.scrollIntoView();
+      review(found.items, found.source);
+      if (showReview) document.getElementById('import-preferences')?.scrollIntoView();
     }
-    const changed = (changes: Record<string, unknown>) => { if (changes.importReview || changes.importJob) void load(); };
-    void load();
+    const changed = (changes: Record<string, unknown>) => {
+      if (changes.importReview || changes.importJob) void load(!!changes.importReview);
+    };
+    void load(!location.hash);
     browser.storage.session.onChanged.addListener(changed);
     return () => browser.storage.session.onChanged.removeListener(changed);
   }, []);
@@ -57,16 +61,16 @@ export function ImportPreferences({ onSaved }: { onSaved: () => void }) {
   async function finish(save: boolean) {
     try {
       const chosen = parsePreferences((items ?? []).filter(item => item.keep).map(item => item.text).join('\n'));
-      const added = save ? await importPreferences(chosen, share) : 0;
+      const added = save ? await importPreferences(chosen, share, source) : 0;
       await browser.storage.session.set({ importReview: null });
       setItems(undefined);
       setPasted('');
       setStatus(save ? added ? `Saved ${added} preference${added === 1 ? '' : 's'}.` : 'You already had all of these.' : '');
       if (added) onSaved();
-    } catch { setStatus('Could not save these preferences. Try again.'); }
+    } catch { setStatus('Could not save. Check learning and site settings.'); }
   }
 
-  return <div className="import">
+  return <div id="import-preferences" className="import">
     <h3>Bring your preferences</h3>
     {items?.length ? <>
       <p>Keep what is right. You can edit any line.</p>
@@ -89,7 +93,7 @@ export function ImportPreferences({ onSaved }: { onSaved: () => void }) {
         void browser.runtime.sendMessage({ type: 'import-cancel' });
       }}>Cancel import</button></div>
     </> : <>
-      <p>Ask an assistant that already knows you. OpenTabs opens a chat there, sends one prompt, reads that one answer and shows it here first.</p>
+      <p>The browser asks for access to the selected assistant’s site. OpenTabs opens a chat there, sends one prompt, and brings its answer here for review.</p>
       <div className="row">
         {(Object.keys(importSources) as ImportSource[]).map(source => <button type="button" className="primary" key={source}
           onClick={() => void start(source)}>Import from {importSources[source].name}</button>)}

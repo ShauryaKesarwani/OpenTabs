@@ -1,6 +1,8 @@
 import { openDB, type DBSchema } from 'idb';
+import { decodeDocumentBackup, encodeDocumentBackup, type BackupEntry, type BackupMetadata } from './backup';
 import { profileFacts } from './profile';
 import { chunks, keywords, rankExcerpts } from './search';
+import { fingerprint, MAX_DOCUMENT_BYTES, MAX_DOCUMENT_TEXT } from './source';
 
 export interface DocumentInfo {
   id: string;
@@ -10,6 +12,7 @@ export interface DocumentInfo {
   createdAt: number;
   mode: 'copy' | 'reference' | 'text';
   share: boolean;
+  sharingRevision?: string;
   location?: string;
   hasText: boolean;
   linked: boolean;
@@ -72,16 +75,11 @@ function database() {
   });
 }
 
-async function fingerprint(bytes: ArrayBuffer) {
-  const hash = await crypto.subtle.digest('SHA-256', bytes);
-  return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, '0')).join('');
-}
-
 export async function saveDocument(file: File, options: Options): Promise<void> {
-  if (file.size > 20 * 1024 * 1024) throw new Error('Choose a file of 20 MiB or less.');
+  if (file.size > MAX_DOCUMENT_BYTES) throw new Error('Choose a file of 20 MiB or less.');
   const { mode, location } = options;
   const handle = mode === 'reference' ? options.handle : undefined;
-  if (mode !== 'reference' && options.text.length > 200_000) throw Error('Text exceeds 200,000 characters.');
+  if (mode !== 'reference' && options.text.length > MAX_DOCUMENT_TEXT) throw Error('Text exceeds 200,000 characters.');
   const text = mode === 'reference' ? [] : chunks(options.text);
   if (mode === 'text' && !text.length) throw Error('Extract text before saving.');
   const id = crypto.randomUUID();
@@ -145,6 +143,16 @@ export async function getDocumentFile(id: string): Promise<File> {
 
 export async function deleteDocument(id: string): Promise<void> {
   const tx = (await database()).transaction(stores, 'readwrite');
+  const documents = tx.objectStore('documents');
+  const removed = await documents.get(id);
+  // An ambiguous set cannot silently turn an older resume into the chosen one.
+  if (removed?.share && removed.USERINFO?.length) {
+    for (const item of await documents.getAll()) {
+      if (item.id === id || !item.share || !item.USERINFO?.length) continue;
+      await documents.put({ ...item, share: false, sharingRevision: undefined }, item.id);
+      await tx.objectStore('search').delete(item.id);
+    }
+  }
   await Promise.all([...stores.map((store) => tx.objectStore(store).delete(id)), tx.done]);
 }
 
@@ -157,7 +165,7 @@ export async function setDocumentSharing(id: string, share: boolean): Promise<vo
   const search = tx.objectStore('search');
   await Promise.all([
     parts && !info.USERINFO ? search.put(indexTerms(parts), id) : search.delete(id),
-    documents.put({ ...info, share: !!parts }, id), tx.done,
+    documents.put({ ...info, share: !!parts, sharingRevision: parts && info.USERINFO ? crypto.randomUUID() : undefined }, id), tx.done,
   ]);
 }
 
@@ -182,4 +190,120 @@ export async function documentExcerpts(query: string): Promise<string[]> {
     if (parts) matches.push(...rankExcerpts(terms, info.name, parts));
   }
   return matches.sort((a, b) => b.score - a.score).slice(0, 3).map(({ text }) => text);
+}
+
+export async function getDocumentLibraryUsage() {
+  const estimate = navigator.storage?.estimate?.().catch(() => undefined);
+  const tx = (await database()).transaction(['documents', 'excerpts']);
+  const [documents, excerpts] = await Promise.all([
+    tx.objectStore('documents').getAll(), tx.objectStore('excerpts').getAll(), tx.done,
+  ]);
+  const encoder = new TextEncoder();
+  const copyBytes = documents.reduce((sum, item) => sum + (item.mode === 'copy' ? item.size : 0), 0);
+  const textBytes = excerpts.reduce((sum, parts) =>
+    sum + parts.reduce((size, part) => size + encoder.encode(part).byteLength, 0), 0);
+  return { copyBytes, textBytes, estimate: await estimate };
+}
+
+export async function exportDocumentBackup(): Promise<Blob> {
+  const tx = (await database()).transaction(['documents', 'sources', 'excerpts']);
+  const done = tx.done;
+  void done.catch(() => {});
+  const documents = await tx.objectStore('documents').getAll();
+  const sources = tx.objectStore('sources');
+  const excerpts = tx.objectStore('excerpts');
+  const entries = await Promise.all(documents.map(async (info): Promise<BackupEntry> => {
+    const [source, parts] = await Promise.all([sources.get(info.id), excerpts.get(info.id)]);
+    if (!source || (info.hasText && !parts)) throw new Error('A saved document is missing data.');
+    const base = { name: info.name, size: info.size, type: info.type, createdAt: info.createdAt, digest: source.digest };
+    if (info.mode === 'reference') {
+      return { metadata: { ...base, mode: 'reference', location: info.location } };
+    }
+    if (info.mode === 'text') {
+      return { metadata: { ...base, mode: 'text', parts: parts ?? [] } };
+    }
+    if (!source.copy) throw new Error('A saved copy is missing its original file.');
+    return {
+      metadata: { ...base, mode: 'copy', lastModified: source.copy.lastModified, parts: parts ?? [] },
+      copy: source.copy,
+    };
+  }));
+  await done;
+  return encodeDocumentBackup(entries);
+}
+
+function duplicateKey(info: Pick<DocumentInfo, 'name' | 'mode' | 'size' | 'type' | 'location'>, digest: string) {
+  const location = info.mode === 'reference' ? info.location ?? '' : '';
+  return JSON.stringify([info.name, info.mode, info.size, info.type, location, digest]);
+}
+
+async function applyDocumentBackup(entries: BackupEntry[]) {
+  const tx = (await database()).transaction(stores, 'readwrite');
+  const done = tx.done;
+  // IDB may abort independently of a pending request, notably when the browser runs out of space.
+  void done.catch(() => {});
+  try {
+    const documents = tx.objectStore('documents');
+    const sources = tx.objectStore('sources');
+    const excerpts = tx.objectStore('excerpts');
+    const variants = new Map<string, string[][]>();
+    const names = new Set(entries.map(({ metadata }) => metadata.name));
+
+    // Compare and insert inside the same transaction so concurrent imports cannot both insert a duplicate.
+    for (const info of await documents.getAll()) {
+      if (!names.has(info.name)) continue;
+      const source = await sources.get(info.id);
+      if (!source || (info.mode === 'copy' && source.copy?.size !== info.size)) continue;
+      const parts = await excerpts.get(info.id);
+      if (info.hasText && !parts) continue;
+      const key = duplicateKey(info, source.digest);
+      const seen = variants.get(key) ?? [];
+      seen.push(parts ?? []);
+      variants.set(key, seen);
+    }
+
+    let added = 0;
+    for (const { metadata, copy } of entries) {
+      const { name, size, type, createdAt, mode, digest } = metadata;
+      const location = metadata.mode === 'reference' ? metadata.location : undefined;
+      const parts = 'parts' in metadata ? metadata.parts : [];
+      const key = duplicateKey({ name, mode, size, type, location }, digest);
+      const seen = variants.get(key) ?? [];
+      if (seen.some(saved => saved.length === parts.length && saved.every((part, index) => part === parts[index]))) {
+        continue;
+      }
+
+      const id = crypto.randomUUID();
+      await documents.add({
+        id, name, size, type, createdAt, mode, location, hasText: parts.length > 0, linked: false, share: false,
+      }, id);
+      await sources.add({ digest, copy }, id);
+      if (parts.length) await excerpts.add(parts, id);
+      seen.push(parts);
+      variants.set(key, seen);
+      added++;
+    }
+    await done;
+    return { added, skipped: entries.length - added };
+  } catch (error) {
+    try {
+      tx.abort();
+    } catch {
+      // IndexedDB may already have aborted the transaction.
+    }
+    await done.catch(() => {});
+    throw error;
+  }
+}
+
+export async function prepareDocumentRestore(backup: Blob) {
+  const entries = await decodeDocumentBackup(backup);
+  const counts = { copy: 0, text: 0, reference: 0 } satisfies Record<BackupMetadata['mode'], number>;
+  for (const { metadata } of entries) counts[metadata.mode]++;
+  return { counts, apply: () => applyDocumentBackup(entries) };
+}
+
+export async function clearDocumentLibrary(): Promise<void> {
+  const tx = (await database()).transaction(stores, 'readwrite');
+  await Promise.all([...stores.map((store) => tx.objectStore(store).clear()), tx.done]);
 }
