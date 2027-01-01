@@ -40,9 +40,38 @@ Prefer typing? Choose **Type** and carry on in the chat.
 
 ## Install
 
-OpenTabs isn't in the browser stores yet, so you build it once and load it yourself. You need [Git](https://git-scm.com/) and [Node.js](https://nodejs.org/) 22.13 or later.
+### Firefox or Zen
 
-### 1. Download and build
+[Install the latest version](https://github.com/ShauryaKesarwani/OpenTabs/releases/latest/download/opentabs-firefox.xpi) and confirm when the browser asks. Updates arrive on their own.
+
+### Chrome, Edge, Brave or Chromium
+
+OpenTabs isn't in the Chrome Web Store yet, so a short command downloads it and you add the folder once.
+
+**Windows**, in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/ShauryaKesarwani/OpenTabs/main/scripts/install.ps1 | iex
+```
+
+**macOS or Linux**, in a terminal:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/ShauryaKesarwani/OpenTabs/main/scripts/install.sh | sh
+```
+
+Then add it to your browser:
+
+1. Open `chrome://extensions` (or `edge://extensions`).
+2. Turn on **Developer mode**.
+3. Click **Load unpacked** and choose the `OpenTabs-extension` folder in your home folder. Keep it there.
+
+**To update,** run the same command again, then click the reload arrow on OpenTabs in `chrome://extensions`. Your settings stay.
+
+<details>
+<summary>Build it from source instead</summary>
+
+You need [Git](https://git-scm.com/) and [Node.js](https://nodejs.org/) 22.13 or later.
 
 ```sh
 git clone https://github.com/ShauryaKesarwani/OpenTabs.git
@@ -55,7 +84,6 @@ npm ci
 | Chrome, Edge or Chromium | `npm run build` |
 | Firefox or Zen | `npm run build:firefox` |
 
-### 2. Add it to your browser
 
 **Chrome, Edge or Chromium**
 
@@ -72,6 +100,8 @@ npm ci
 Firefox and Zen remove temporary add-ons when they close, so load it again after a restart.
 
 > **Can't see `.output`?** Folders starting with a dot are hidden. Press `Ctrl+H` on Linux or `Cmd+Shift+.` on a Mac in the file window.
+
+</details>
 
 ## Set up
 

@@ -66,3 +66,5 @@ The model and speech service are scripted stand-ins, and site access is granted 
 - The overlay uses React and Tailwind v4 in a WXT Shadow DOM.
 
 References: [WXT content script UI](https://wxt.dev/guide/essentials/content-scripts.html) · [WXT browser startup](https://wxt.dev/guide/essentials/config/browser-startup) · [activeTab](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/activeTab_permission) · [OpenAI chat completions](https://developers.openai.com/api/reference/chat-completions/overview/) · [transcription](https://developers.openai.com/api/reference/resources/audio/subresources/transcriptions/methods/create) · [speech](https://developers.openai.com/api/reference/resources/audio/subresources/speech/methods/create) · [model listing](https://developers.openai.com/api/reference/resources/models/methods/list) · [OpenRouter input modalities](https://openrouter.ai/docs/api/api-reference/models/get-models)
+
+To publish a version, see [releasing](releasing.md).

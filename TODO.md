@@ -209,4 +209,9 @@ OpenTabs is meant to be an open base that people extend for their own browser wo
 - [x] Add one local alarm with optional recurrence, missed-run handling, toolbar badge and opt-in unfinished-chat nudges.
 - [ ] Explore meeting alerts, time zones, notification consent and scheduled task execution.
 - [ ] Evaluate an optional native companion and authenticated MCP bridge with pairing, per-client scopes and the same executor approvals. No mandatory backend or unauthenticated listeners.
+- [~] Publish [releases](docs/releasing.md) from a version tag: a Mozilla-signed Firefox build with automatic updates, a Chromium zip, and one command that installs and updates it.
+  - [ ] Run `tests/install.test.mjs` on Windows and Linux, then publish the first release and check the Firefox install link.
+  - [ ] Check an automatic Firefox update and a Chromium update with the second release.
+- [ ] Choose a license.
+- [ ] Submit to the Chrome Web Store once stable.
 - [ ] Run cross-browser packaging, extension-store disclosure, CSP, dependency, privacy, licensing and distribution reviews. Verify accessibility and real browser permission prompts.

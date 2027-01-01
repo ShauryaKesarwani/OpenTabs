@@ -1,0 +1,71 @@
+# Push a tag that matches the version in package.json, such as v0.1.0, to publish a release.
+# Needs the repository secrets WEB_EXT_API_KEY (JWT issuer) and WEB_EXT_API_SECRET (JWT secret).
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - name: Check that the tag matches package.json
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::Tag $TAG does not match version $version in package.json."
+            exit 1
+          fi
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: npm run build:firefox
+      - run: npm run lint:firefox
+      - name: Package the Chromium build and the source for Mozilla
+        run: |
+          mkdir -p release signed
+          (cd .output/chrome-mv3 && zip -qr "$GITHUB_WORKSPACE/release/opentabs-chrome.zip" .)
+          git archive --format=zip -o source.zip HEAD
+      # Mozilla accepts each version once. After this step succeeds, a failed release needs a new version.
+      - name: Sign the Firefox build
+        env:
+          WEB_EXT_API_KEY: ${{ secrets.WEB_EXT_API_KEY }}
+          WEB_EXT_API_SECRET: ${{ secrets.WEB_EXT_API_SECRET }}
+        run: |
+          npx web-ext sign --channel unlisted --source-dir .output/firefox-mv3 --artifacts-dir signed \
+            --upload-source-code source.zip --approval-timeout 1500000 --no-input
+          mv signed/*.xpi release/opentabs-firefox.xpi
+      - name: Write the Firefox update file
+        run: node scripts/update-manifest.mjs release/opentabs-firefox.xpi release/updates.json
+      # Stays a draft until every file is attached, so nobody downloads half a release.
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$TAG" release/opentabs-chrome.zip release/updates.json \
+            --draft --verify-tag --title "OpenTabs $TAG" --generate-notes
+          # Firefox offers to install a file only when it is served with this type.
+          upload=$(gh release view "$TAG" --json uploadUrl --jq .uploadUrl)
+          curl --fail-with-body -sS -o /dev/null -X POST -H "Authorization: Bearer $GH_TOKEN" \
+            -H 'Content-Type: application/x-xpinstall' --data-binary @release/opentabs-firefox.xpi \
+            "${upload%%\{*}?name=opentabs-firefox.xpi"
+          gh release edit "$TAG" --draft=false --latest

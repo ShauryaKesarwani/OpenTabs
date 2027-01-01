@@ -40,7 +40,9 @@ export default defineConfig({
     ...(browser === 'firefox' && {
       browser_specific_settings: {
         gecko: {
-          id: 'opentabs@local.invalid',
+          // Permanent. Firefox ties saved data, signing and updates to this ID.
+          id: 'opentabs@shauryakesarwani.github.io',
+          update_url: 'https://github.com/ShauryaKesarwani/OpenTabs/releases/latest/download/updates.json',
           data_collection_permissions: {
             required: ['authenticationInfo', 'personalCommunications'],
             optional: ['websiteContent', 'browsingActivity'],

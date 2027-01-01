@@ -15,7 +15,7 @@
     "build": "wxt build",
     "build:firefox": "wxt build -b firefox --mv3",
     "typecheck": "tsc --noEmit",
-    "lint:firefox": "web-ext lint --source-dir .output/firefox-mv3",
+    "lint:firefox": "web-ext lint --self-hosted --source-dir .output/firefox-mv3",
     "postinstall": "wxt prepare",
     "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test tests/*.test.mjs"
   },
