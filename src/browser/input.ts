@@ -1,6 +1,5 @@
-import type { PageAction } from '../protocol/page-tools.ts';
+import { keyPresses, parseChord, plainKey, type Chord, type KeyPress } from '../protocol/keys.ts';
 
-type Key = Extract<PageAction, { tool: 'press' }>['key'];
 export type Textbox = HTMLInputElement | HTMLTextAreaElement | HTMLElement;
 const isField = (e: Element | null): e is HTMLInputElement | HTMLTextAreaElement =>
   e instanceof HTMLInputElement || e instanceof HTMLTextAreaElement;
@@ -75,35 +74,66 @@ export function clickPoint(target: Element, clientX: number, clientY: number, ri
   if (target.isConnected) target.dispatchEvent(right ? new PointerEvent('auxclick', pointer) : new MouseEvent('click', mouse));
 }
 
-const codes: Partial<Record<Key, number>> = { Enter: 13, Escape: 27, Tab: 9, Space: 32, ArrowLeft: 37, ArrowUp: 38,
-  ArrowRight: 39, ArrowDown: 40, Home: 36, End: 35, PageUp: 33, PageDown: 34, Backspace: 8, Delete: 46 };
-
-function keyEvent(type: string, key: Key) {
-  return new KeyboardEvent(type, { key: key === 'Space' ? ' ' : key, code: key, keyCode: codes[key], which: codes[key],
-    bubbles: true, cancelable: true, composed: true } as KeyboardEventInit);
+function sendKey(target: Element, type: string, { keyCode, ...press }: KeyPress) {
+  return target.dispatchEvent(new KeyboardEvent(type, { ...press, keyCode, which: keyCode, bubbles: true, cancelable: true, composed: true } as KeyboardEventInit));
 }
 
+// Returns whether the page handled the keys itself. Keys of a chord go down in order and stay down together.
+function keysDown(target: Element, chord: Chord) {
+  let handled = false;
+  for (const press of keyPresses(chord)) {
+    const writes = (press.key.length === 1 || press.key === 'Enter') && !press.ctrlKey && !press.altKey && !press.metaKey;
+    if (!sendKey(target, 'keydown', press) || (writes && !sendKey(target, 'keypress', press))) handled = true;
+  }
+  return handled;
+}
+function keysUp(target: Element, chord: Chord) {
+  for (const press of keyPresses(chord).reverse()) sendKey(target, 'keyup', press);
+}
+
+const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
 // Games and page shortcuts listen on the document. No control is activated, so nothing is submitted.
-export async function pressOnPage(key: Key) {
-  const active = focused();
-  const inner = active?.matches('iframe') ? (active as HTMLIFrameElement).contentDocument?.body : undefined;
-  const target = active?.matches('canvas') ? active : inner ?? document.body;
-  const handled = !target.dispatchEvent(keyEvent('keydown', key));
-  // Games poll which keys are down once a frame.
-  await new Promise(resolve => setTimeout(resolve, 60));
-  target.dispatchEvent(keyEvent('keyup', key));
-  if (!handled && (key === 'PageDown' || key === 'PageUp')) window.scrollBy({ top: innerHeight * (key === 'PageDown' ? .8 : -.8), behavior: 'instant' });
-  return { dispatched: true };
+export async function pressOnPage(keys: string[], stop: () => boolean) {
+  let pressed = 0;
+  for (const text of keys) {
+    if (pressed) await pause(40);
+    if (stop()) break;
+    const chord = parseChord(text)!;
+    const active = focused();
+    const inner = active?.matches('iframe') ? (active as HTMLIFrameElement).contentDocument?.body : undefined;
+    const target = active?.matches('canvas') ? active : inner ?? document.body;
+    const handled = keysDown(target, chord);
+    // Games poll which keys are down once a frame.
+    await pause(60);
+    keysUp(target, chord);
+    const key = plainKey(chord);
+    if (!handled && (key === 'PageDown' || key === 'PageUp')) window.scrollBy({ top: innerHeight * (key === 'PageDown' ? .8 : -.8), behavior: 'instant' });
+    pressed++;
+  }
+  return { dispatched: true, ...(pressed < keys.length && { stoppedAfter: pressed }) };
+}
+
+// A key can change what the next one would activate, so the caller rechecks the control in between.
+export async function pressKeys(element: HTMLElement, keys: string[], unchanged: () => boolean) {
+  let result = pressKey(element, keys[0]!);
+  for (const [index, key] of keys.slice(1).entries()) {
+    await pause(40);
+    if (!unchanged()) return { ...result, stoppedAfter: index + 1 };
+    result = { ...result, ...pressKey(element, key) };
+  }
+  return result;
 }
 
 // Synthetic keys do not trigger browser defaults, so reproduce the few that matter.
-export function pressKey(element: HTMLElement, key: Key) {
+export function pressKey(element: HTMLElement, text: string) {
+  const chord = parseChord(text)!;
+  const key = plainKey(chord);
   focusOn(element);
   const before = element.getAttribute('aria-activedescendant');
-  let handled = !element.dispatchEvent(keyEvent('keydown', key));
-  if (!handled && (key === 'Enter' || key === 'Space')) handled = !element.dispatchEvent(keyEvent('keypress', key));
+  const handled = keysDown(element, chord);
   let submitted = false;
-  if (!handled && element.isConnected) {
+  if (!handled && key && element.isConnected) {
     const field = isField(element) ? element : undefined;
     const text = field && !['checkbox', 'radio', 'button', 'submit'].includes(field.type);
     if ((key === 'Enter' && !text && !element.isContentEditable) || (key === 'Space' && !text && !element.isContentEditable)) {
@@ -120,12 +150,12 @@ export function pressKey(element: HTMLElement, key: Key) {
       window.scrollBy({ top: innerHeight * (key === 'PageDown' ? .8 : -.8), behavior: 'instant' });
     } else if (field && text) editKey(field, key);
   }
-  if (element.isConnected) element.dispatchEvent(keyEvent('keyup', key));
+  if (element.isConnected) keysUp(element, chord);
   return { dispatched: true, ...(submitted && { submitted }),
     ...(before !== element.getAttribute('aria-activedescendant') && { activeOptionChanged: true }) };
 }
 
-function editKey(field: HTMLInputElement | HTMLTextAreaElement, key: Key) {
+function editKey(field: HTMLInputElement | HTMLTextAreaElement, key: string) {
   const { selectionStart: start, selectionEnd: end, value } = field;
   if (start === null || end === null) return;
   if (key === 'Backspace' || key === 'Delete') {

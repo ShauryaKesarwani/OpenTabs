@@ -13,7 +13,7 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 const repeats = Number(process.argv[2] ?? 3);
 assert(Number.isSafeInteger(repeats) && repeats > 0, 'Usage: node scripts/benchmark.mjs [repetitions]');
 const budgetMs = 10000;
-const [planner, cinema, flights, canvas] = await Promise.all(['benchmark', 'cinema', 'flights', 'canvas']
+const [planner, cinema, flights, canvas, video] = await Promise.all(['benchmark', 'cinema', 'flights', 'canvas', 'video']
   .map(name => readFile(`tests/fixtures/${name}.html`, 'utf8')));
 
 // Each task scripts the model: one entry per provider call, either a final answer or a batch of
@@ -125,6 +125,29 @@ const tasks = [
       while (!run.reply) { if (run.error) throw run.error; await page.waitForTimeout(20); }
       assert.deepEqual(await page.evaluate(() => moves.filter(move => move[1] !== 'Control')), [['dig', 0, 0], ['dig', 2, 1], ['flag', 3, 3], ['key', 'ArrowRight']]);
     } },
+  // Nothing here asks for approval. A second planned toggle is dropped once the first one worked.
+  { name: 'video', start: '/video.html', prompt: 'Play the video.',
+    model: [page => {
+      assert.match(page.state, /"state":"paused"/);
+      return [['click', 'Play (k)'], ['press', { key: 'k' }]];
+    }, page => {
+      assert.match(page.state, /"state":"playing"/);
+      assert(page.elements.some(e => e.label === 'Pause (k)'), 'Faded controls stay listed');
+      return [['press', { keys: ['ArrowRight', 'Shift+N', 'Space'] }]];
+    }, page => {
+      assert.match(page.state, /"state":"paused"/);
+      return [['click_at', { x: 200, y: 300 }], ['press', { key: 'k' }]];
+    }, page => { assert.match(page.state, /"state":"playing"/); return 'Playing'; }],
+    actions: ['button', 'ArrowRight', 'Shift+N', 'Space', 'picture'] },
+  // A key that activates a risky control is the same as clicking it.
+  { name: 'riskykey', start: '/benchmark.html', prompt: 'Tidy up the route.',
+    prepare: () => { document.querySelector('p').innerHTML = '<button type="button" onclick="actions.push([\'deleted\'])">Delete route</button>'; },
+    model: [[['press', 'Delete route', { keys: ['Tab', 'Enter'] }]]],
+    async user({ control, page }) {
+      await control('button', 'Allow once', false);
+      assert.deepEqual(await page.evaluate(() => actions), []);
+      await control('button', 'Decline');
+    }, reply: 'Action declined. Task stopped.' },
   // A text-only model refuses the picture, and the task continues without it.
   { name: 'blind', start: '/canvas.html', prompt: 'Play this game.', refuse: true,
     model: [[['screenshot', {}]], 'refused', (page, body) => {
@@ -171,6 +194,7 @@ const server = createServer(async (req, res) => {
     if (pathname === '/cinema.html') return html(cinema);
     if (pathname === '/flights.html') return html(flights);
     if (pathname === '/canvas.html') return html(canvas);
+    if (pathname === '/video.html') return html(video);
   }
   if (req.method !== 'POST' || pathname !== '/v1/chat/completions' || !active) return res.writeHead(404).end();
   const run = active;

@@ -109,7 +109,7 @@ async function exercise(createPageTools) {
   widgets.querySelector('.host').attachShadow({ mode: 'open' }).innerHTML = '<button>In shadow</button>';
   out.controls = (await read()).elements.slice(0, 6).map(e => [e.label, e.role, !!e.needsApproval]);
   widgets.querySelector('button').addEventListener('click', () => pressed.push('activated'));
-  await run({ tool: 'press', id: (await find('Choose cabin class')).id, key: 'Enter' });
+  await run({ tool: 'press', id: (await find('Choose cabin class')).id, keys: ['Enter'] });
   await run({ tool: 'click', id: (await find('Nonstop')).id });
   out.checked = (await find('Nonstop')).checked;
   widgets.remove();
@@ -139,7 +139,7 @@ async function exercise(createPageTools) {
   const { layout, elements: placed, viewport } = await read('layout');
   out.layout = [layout.find(e => e.kind === 'canvas').at.startsWith('0,0,'), !!viewport, /^#/.test(placed.find(e => e.label === 'Delete all').color)];
   document.body.addEventListener('keydown', e => hits.push([e.key]), { once: true });
-  await run({ tool: 'press', key: 'ArrowLeft' });
+  await run({ tool: 'press', keys: ['ArrowLeft'] });
   out.pageKey = hits.at(-1);
   board.remove();
 

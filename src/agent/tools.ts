@@ -36,7 +36,8 @@ const descriptions: Record<Action['tool'], string> = {
     'layout: what is on screen with positions, sizes, colours and fonts. keep:true uses that level for the next pages of this task too.',
   scroll: 'Scroll most of one screen.', click: 'Click a listed element.',
   type: 'Replace the text of a textbox. submit:true also presses Enter.',
-  press: 'Press one key on a listed element. Without id it goes to the page itself, for games and shortcuts.',
+  press: 'Press keyboard keys. Without id they go to the page itself, for shortcuts, players and games. keys run in order, and + holds keys together: ' +
+    '["K"], ["ArrowDown","ArrowDown","Enter"], ["Shift+N"], ["ArrowUp+Space"]. Use type to write text. Shortcuts of the browser itself do not work.',
   click_at: 'Click a position in the visible page: x and y from 0 to 1000 across and down. For canvas, games, maps and anything without a listed control.', select: 'Choose an option of a native select by index.',
   screenshot: 'See the visible page as an image: games, canvas, maps, charts, pictures and visual layout.', attach: 'Let the user attach a saved file.',
   wait: 'Wait only for something known to be loading.', tabs: 'Search other open tabs by title or site. Use nextOffset to page through results.',

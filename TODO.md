@@ -39,6 +39,7 @@ See [PROJECT_BRIEF.md](PROJECT_BRIEF.md) for scope and acceptance checks. The [w
 - [ ] Verify overlay behavior during navigation and on restricted pages.
 - [x] Refresh the panel, settings and popup with one dark theme. Shrink the character and give it eyes for idle, listening, thinking, reading, moving, typing, waiting, done and failed.
 - [x] Open with a shape-shifting voice bubble driven by the microphone. Typing or the keyboard icon turns it into the chat. Verify in Chromium with fake audio.
+- [ ] Stream speech while the user talks, if the provider allows it, and show the words live. Today one recording is sent after a 1.5 second pause. Check which speech services accept a live stream from an extension without exposing the key, and keep the current recording as the fallback.
 - [x] Make the shortcut changeable in Settings and apply it to open tabs.
 - [ ] Tune the end-of-speech pause and noise level with a physical microphone.
 - [ ] Try asking for the microphone once instead of on every site, by recording in the toolbar popup. See the [experiment notes](docs/microphone.md).
@@ -91,6 +92,10 @@ See [PROJECT_BRIEF.md](PROJECT_BRIEF.md) for scope and acceptance checks. The [w
 - [x] Restrict model tool targets to compatible IDs. Run literal searches locally and verify blank and prefilled `search hello` with a hidden duplicate and a visible arrow.
 - [x] Discover labeled icon buttons and comboboxes, add targeted key actions and run native Search clicks and Enter through the same executor.
 - [ ] Verify a complete Google results → travel site → flight results run on a profile with access. Both live sites presented CAPTCHA challenges on the VPS.
+- [x] Press any key, combination or sequence without a review. Enter or Space on a risky control still asks, like a click.
+- [x] Report playback state, list faded player controls and drop a second play/pause toggle. Verify on a fixture and live YouTube in Chromium.
+- [ ] Verify YouTube playback in Zen, including sound blocked before the first click on the page.
+- [ ] Enter fullscreen on request. Browsers refuse it from scripted keys, so try a button in the panel or a fullscreen browser window.
 - [x] Open directly after cross-site setup and verify the compact listening orb, synthetic voice-to-task and SPA read in Chromium.
 - [~] Expand hostile-page and permission-revocation tests. Mocked revocation and stale approvals are covered. Verify native Firefox data grants.
 - [x] Continue approved navigation and tab switches using expiring handoffs. Preserve automatic search continuation across tracking-only redirects.
@@ -110,7 +115,14 @@ See [PROJECT_BRIEF.md](PROJECT_BRIEF.md) for scope and acceptance checks. The [w
 - [x] Shorten page observations, add page detail levels and targeted reads, and compact old steps and chat by age and model window.
 - [ ] Measure whether a model-written summary of long tasks beats the rule-based compaction.
 - [x] Bound agent requests and retries, carry reservations across handoffs, and test safe interruption in Chromium and Firefox (docs/resume-workflow.md).
-- [ ] Add streaming and reconcile estimates against model-specific tokenization.
+- [ ] Make simple tasks feel instant. Some now take 1–2 minutes of thinking. Target: under 1 second for actions that need no model, and about 2 seconds to the first action otherwise.
+  - [ ] Measure a slow run first. Split the time into speech, model, retries and page settling, using the `provider` and `provider.retry` traces. Waits after a rate limit can look like thinking.
+  - [ ] Run clear commands without a model, as `search …` does now: play, pause, mute, scroll, back, and open or switch to a tab.
+  - [ ] Send a low reasoning setting for simple steps where the model supports it. None is sent today, so the model's default applies. Raise it after failures.
+  - [ ] Offer a separate fast model for simple steps, with consent for its provider.
+  - [ ] Stream replies, and start the first tool call once it is complete and valid.
+  - [ ] Shorten requests for simple commands, and confirm that prompt caching works.
+- [ ] Reconcile token estimates against model-specific tokenization.
 - [ ] Extend destination-aware approvals to consequential tools only after controlled fixture coverage (submissions, sending, purchases, destructive actions and sensitive flows).
 - [~] Add BYOK through an OpenAI-compatible base URL. The direct adapter and settings are implemented. Verify a live provider before expanding providers.
   - [x] Add model discovery, a connection check, and separate or shared providers for STT and TTS. Verify with a localhost mock in Chromium.
@@ -178,6 +190,11 @@ OpenTabs is meant to be an open base that people extend for their own browser wo
 
 - [ ] Define a versioned skill format: a readable file with a name, matching sites, instructions, inputs and allowed tools. No remote code. Show it for review before install.
 - [x] Write, import, export, enable and delete skills and custom instructions in Settings. A skill cannot grant permissions or skip approvals.
+- [ ] Load plugins in three ways. Today up to three matching skills are sent in full, and the model cannot see or request the others.
+  - [ ] **Always loaded:** full instructions in every request, for the few skills the user marks this way. Show their context cost.
+  - [ ] **On demand:** always list each enabled skill's name and description, and add a `load_skill` tool that fetches the full instructions when needed. Keep them for the rest of the task.
+  - [ ] **Site tools:** offer extra tools only while the tab is on a matching site, and swap them when the site changes. Define them as data that runs existing actions and checks, never remote code, with the same approvals. Recheck the site before each call, and change the list only on a site change so providers can keep caching it.
+  - [ ] Start with YouTube. Skill: how the player works and how to tell an ad from the video. Tools: `play`, `pause`, `seek`, `mute`, `captions`, `speed`, `theatre` and `next`, each reading `media` first and confirming the result, so `play` never pauses. Add `fullscreen` once it works.
 - [ ] Design plugins that bundle skills and connections, with declared permissions, a version and a source. Agree on the design before building, including what store rules allow.
 - [ ] Connect to MCP servers over HTTPS as a client, with a permission per server, visible tool names, approval by risk and separate consent for page data.
 - [ ] Work in one tab while the user browses another. Show any question, approval or result in the tab the user is on, name the tab it belongs to, and recheck the target before acting. Fall back to the toolbar badge or a notification where OpenTabs has no access. Check what background tabs limit, such as timers, focus and screenshots.

@@ -250,7 +250,7 @@ async function act(task: Task, pending: Pending, answer?: string): Promise<Agent
       const tools = executorFor(task);
       result = await tools.execute(action, prompt, answer);
       task.acted = Date.now();
-      const target = result as { tabId?: number; url?: string; failed?: string; unconfirmed?: boolean } | undefined;
+      const target = result as { tabId?: number; url?: string; failed?: string; unconfirmed?: boolean; playbackChanged?: boolean; stoppedAfter?: number } | undefined;
       if (typeof target?.tabId === 'number' && typeof target.url === 'string') {
         // A page or provider opening a tab on its own is not a preference signal.
         if (!task.privateTab && action.tool === 'navigate' && action.newTab && target.tabId !== scope.tabId &&
@@ -287,7 +287,8 @@ async function act(task: Task, pending: Pending, answer?: string): Promise<Agent
       if (target?.failed && task.resume === 'facts' && action.tool === 'type') {
         throw new TaskError('Could not verify the reviewed resume field. Check it before trying again.');
       }
-      if (target?.failed || action.tool === 'tabs') task.queue = [];
+      // Play and pause share one toggle, so a second planned attempt would undo the first.
+      if (target?.failed || target?.playbackChanged || target?.stoppedAfter || action.tool === 'tabs') task.queue = [];
     }
     task.failures = result && typeof result === 'object' && 'failed' in result ? task.failures + 1 : 0;
   } catch (error) {

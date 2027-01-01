@@ -11,6 +11,7 @@ import { getDocumentFile, listDocuments } from '../documents';
 import { providerPermission } from '../settings/provider';
 import { trace } from '../agent/diagnostics';
 import { mayActivate, mayNavigate, maySwitch, privateText } from '../agent/policy';
+import { parseChord, writtenText } from '../protocol/keys';
 import type { PageDetail } from '../agent/compact';
 import { readPages } from './read-pages';
 import { z } from '../protocol/schema';
@@ -131,6 +132,8 @@ export function browserExecutor(scope: Scope, signal: AbortSignal, policy: Polic
     let text: string;
     let destination: string | undefined;
     let automatic = false;
+    const chords = action.tool === 'press' ? action.keys.map(key => parseChord(key)!) : [];
+    const presses = (...keys: string[]) => chords.some(chord => chord.keys.some(key => keys.includes(key)));
     if (action.tool === 'attach') {
       const target = await page({ tool: 'prepare-file', label: action.label });
       if (!('ticket' in target) || typeof target.ticket !== 'string' || !('label' in target) ||
@@ -151,9 +154,9 @@ export function browserExecutor(scope: Scope, signal: AbortSignal, policy: Polic
       automatic = mayActivate(goal, target.risk, target.paymentPage) && (!opaque || (!!screen && !target.paymentPage));
       text = `${origin}\n${action.button === 'right' ? 'Right-click' : 'Click'} at ${Math.round(action.x / 10)}% across, ${Math.round(action.y / 10)}% down: ${target.label}`;
     } else if (action.tool === 'press' && !action.id) {
-      // Keys sent to the page itself activate no control. Enter could still confirm something a page script handles.
-      automatic = !!goal && (!['Enter', 'Space'].includes(action.key) || !!screen);
-      text = `${origin}\nPress ${action.key} on the page`;
+      // Keys sent to the page itself activate no control, so they need no review. Spelling out private text does.
+      automatic = !!goal && !privateText(writtenText(chords), said, memories, preferences);
+      text = `${origin}\nPress ${action.keys.join(', ')} on the page`;
     } else if (action.tool === 'read_pages') {
       const targets = await destinations(action.links);
       reading = targets.map(target => target.url);
@@ -161,17 +164,17 @@ export function browserExecutor(scope: Scope, signal: AbortSignal, policy: Polic
       text = `Read these pages in background tabs and share their text with your provider?\n${reading.join('\n')}`;
     } else if (action.tool === 'click' || action.tool === 'type' || action.tool === 'select' || action.tool === 'press') {
       const target = described.parse(await page({ tool: 'describe', id: action.id!, ...(preview && { preview: action.tool }) }));
-      const enters = (action.tool === 'press' && action.key === 'Enter') || (action.tool === 'type' && action.submit);
-      const activates = action.tool === 'click' || (action.tool === 'press' && ['Enter', 'Space'].includes(action.key));
+      const enters = presses('Enter') || (action.tool === 'type' && action.submit);
+      const activates = action.tool === 'click' || presses('Enter', 'Space');
       // Enter in a text field submits it; anywhere else it activates the control itself.
       const risk = target.role === 'textbox' ? (enters ? target.submitRisk ?? 'commit' : 'none') : activates ? target.risk : 'none';
       // Details drawn from a resume are personal, so only words the user wrote in this chat skip the review.
       const entered = action.tool === 'type' ? action.text : action.tool === 'select' ? '' : undefined;
       const unasked = resume === 'text' && entered !== undefined && !(entered.trim() && quotes([said], entered));
       automatic = resume !== 'facts' && !unasked && mayActivate(goal, risk, target.paymentPage) &&
-        !(action.tool === 'type' && privateText(action.text, said, memories, preferences));
+        !privateText(action.tool === 'type' ? action.text : writtenText(chords), said, memories, preferences);
       text = `${origin}\n${action.tool === 'click' ? 'Click' : 'Replace text in'}: ${target.label}`;
-      if (action.tool === 'press') text = `${origin}\nPress ${action.key} on: ${target.label}`;
+      if (action.tool === 'press') text = `${origin}\nPress ${action.keys.join(', ')} on: ${target.label}`;
       if (action.tool === 'type') text += `\nText: ${JSON.stringify(action.text)}${action.submit ? '\nThen press Enter' : ''}`;
       if (unasked && entered && !quotes(memories, entered)) text += '\nNot found word for word in your resume. Check it first.';
       if (action.tool === 'select') {

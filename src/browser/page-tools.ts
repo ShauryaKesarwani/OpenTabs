@@ -1,5 +1,7 @@
 import { describePoint, describeTarget, observePage, pageAction, settlePage } from '../protocol/page-tools.ts';
-import { clickElement, clickPoint, enterText, focused, focusOn, pressKey, pressOnPage, until, valueOf, type Textbox } from './input.ts';
+import { parseChord, writtenText } from '../protocol/keys.ts';
+import { clickPlayer, watchPlayback } from './media.ts';
+import { clickElement, clickPoint, enterText, focused, focusOn, pressKey, pressKeys, pressOnPage, until, valueOf, type Textbox } from './input.ts';
 import { pointAt, type Point } from './point.ts';
 import { covered, hasPaymentForm, inspectTarget, loading, readContext, visible, type Target } from './page-context.ts';
 
@@ -190,10 +192,17 @@ export function createPageTools(preview?: (target: { getBoundingClientRect(): DO
         }
         pointed = undefined;
         watchLeaving(true);
-        clickPoint(point.element, point.x, point.y, action.button === 'right');
-        return { dispatched: true, on: point.label };
+        return await watchPlayback(async () => {
+          const click = () => clickPoint(point.element, point.x, point.y, action.button === 'right');
+          if (point.element instanceof HTMLVideoElement && action.button !== 'right') await clickPlayer(point.element, click);
+          else click();
+          return { dispatched: true, on: point.label };
+        }, () => leaving);
       }
-      if (action.tool === 'press' && !action.id) return await pressOnPage(action.key);
+      if (action.tool === 'press' && !action.id) {
+        watchLeaving(true);
+        return await watchPlayback(() => pressOnPage(action.keys, () => leaving), () => leaving);
+      }
 
       // Text may be live (prices, countdowns). Element, role, risk and any user edit must still match.
       const id = action.id!;
@@ -221,12 +230,24 @@ export function createPageTools(preview?: (target: { getBoundingClientRect(): DO
       // One dispatch per read. A repeated call needs a fresh observation first.
       handles.clear();
       watchLeaving(true);
-      submitted = action.tool === 'press' ? action.key === 'Enter' : action.tool === 'type' ? !!action.submit
+      submitted = action.tool === 'press' ? action.keys.some(key => parseChord(key)!.keys.includes('Enter')) : action.tool === 'type' ? !!action.submit
         : action.tool === 'click' && (!!current.option || current.element.matches('[type=submit],form button:not([type])'));
-      if (action.tool === 'press') return pressKey(current.element, action.key);
+      if (action.tool === 'press') {
+        if (current.role === 'textbox' && writtenText(action.keys.map(key => parseChord(key)!)).trim()) {
+          return { failed: 'Use type to write text in a field.' };
+        }
+        const unchanged = () => {
+          const now = !leaving && current.element.isConnected && inspectTarget(current.element);
+          return !!now && now.role === current.role && now.risk === current.risk && now.submitRisk === current.submitRisk && now.href === current.href;
+        };
+        return await watchPlayback(() => pressKeys(current.element, action.keys, unchanged), () => leaving);
+      }
       if (action.tool === 'click') {
-        clickElement(current.point);
-        return { dispatched: true };
+        return await watchPlayback(async () => {
+          if (current.element instanceof HTMLVideoElement) await clickPlayer(current.element, () => clickElement(current.element));
+          else clickElement(current.point);
+          return { dispatched: true };
+        }, () => leaving);
       }
       if (action.tool === 'select') {
         const field = current.element as HTMLSelectElement;

@@ -10,8 +10,6 @@ test('page and tab lookups are bounded and accept only known modes', () => {
   assert.throws(() => parseAction('read', '{"level":"html"}'));
   assert.equal(parseAction('read', '{"level":"layout"}').level, 'layout');
   assert.throws(() => parseAction('tabs', '{"offset":-1}'));
-  assert.throws(() => parseAction('press', '{"id":"1.2","key":"Ctrl+Enter"}'));
-  assert.throws(() => parseAction('press', '{"id":"1.2","key":"Enter","ctrlKey":true}'));
 });
 
 test('mock provider cannot enable tools, exceed the task limit or act after Stop', async () => {

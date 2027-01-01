@@ -22,7 +22,7 @@ test('slightly wrong calls are repaired, and the rest explain themselves', () =>
   assert.deepEqual(action('functions.click', { element: 12, reason: 'because' }), { tool: 'click', id: '12' });
   assert.deepEqual(action('read', '"{\\"mode\\":\\"full\\",\\"offset\\":\\"40\\",\\"query\\":null}"'), { tool: 'read', level: 'text', offset: 40 });
   assert.deepEqual(action('goto', { url: 'www.example.com/a' }), { tool: 'navigate', url: 'https://www.example.com/a' });
-  assert.deepEqual(action('press', { id: 'a', key: 'esc' }), { tool: 'press', id: 'a', key: 'Escape' });
+  assert.deepEqual(action('press', { id: 'a', key: 'esc' }), { tool: 'press', id: 'a', keys: ['Escape'] });
   assert.deepEqual(action('click_at', { coordinate: [500, '20'] }), { tool: 'click_at', x: 500, y: 20 });
   assert.deepEqual(action('screenshot', ''), { tool: 'screenshot' });
   assert.deepEqual(action('wait', { ms: 60000 }), { tool: 'wait', ms: 10000 });

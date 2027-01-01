@@ -2,6 +2,7 @@ import { computeAccessibleName, getRole, isDisabled } from 'dom-accessibility-ap
 import { labelRisk, type Risk } from '../agent/policy.ts';
 import type { PageAction } from '../protocol/page-tools.ts';
 import { hitTest, valueOf, type Textbox } from './input.ts';
+import { fadedControl, mainPlayer, mediaState } from './media.ts';
 import { uploadLabel } from './upload-field.ts';
 
 const excluded = [
@@ -9,7 +10,7 @@ const excluded = [
   'option', 'datalist', '[hidden]', '[inert]', '[aria-hidden="true" i]', '[data-private]', '[data-sensitive]',
 ].join(',');
 const editable = '[contenteditable=""],[contenteditable="true" i],[contenteditable="plaintext-only" i]';
-const interactive = `a[href],button,summary,input,select,textarea,${editable},[onclick],` +
+const interactive = `a[href],button,summary,input,select,textarea,video,${editable},[onclick],` +
   ['button','link','option','tab','menuitem','menuitemradio','menuitemcheckbox','checkbox','radio','switch','combobox','treeitem']
     .map(role => `[role=${role}]`).join(',');
 const details = { light: { controls: 40, text: 1500 }, balanced: { controls: 80, text: 3000 }, full: { controls: 160, text: 8000 } };
@@ -79,6 +80,11 @@ export type Target = {
 
 export function inspectTarget(element: Element, area: 'viewport' | 'near' | 'page' = 'page'): Target | undefined {
   if (!(element instanceof HTMLElement)) return;
+  if (element instanceof HTMLVideoElement) {
+    if (element !== mainPlayer() || element.closest(excluded) || !visible(element, area) || getComputedStyle(element).pointerEvents === 'none') return;
+    const label = compact(element.ariaLabel || element.title || 'Video player').slice(0, 160);
+    return { element, point: element, label, role: 'button', risk: labelRisk(label), original: '' };
+  }
   if (!element.matches(interactive) && !(isPointer(element) && element.parentElement && !isPointer(element.parentElement))) return;
   const toggle = element instanceof HTMLInputElement && /^(?:checkbox|radio)$/.test(element.type);
   const inputButton = element instanceof HTMLInputElement && /^(?:button|submit|reset|image)$/.test(element.type);
@@ -86,7 +92,8 @@ export function inspectTarget(element: Element, area: 'viewport' | 'near' | 'pag
     element instanceof HTMLSelectElement) ? element : undefined;
   // Styled toggles hide the input and draw their label instead.
   const point = toggle && !visible(element, area) ? element.labels?.[0] ?? element : element;
-  if (element.closest(`${excluded},:disabled,[aria-disabled="true" i]`) || !visible(point, area) ||
+  if (element.closest(`${excluded},:disabled,[aria-disabled="true" i]`) ||
+      !(visible(point, area) || (element.matches('button,a[href],[role=button]') && fadedControl(element))) ||
       getComputedStyle(point).pointerEvents === 'none') return;
   const label = labelOf(element, field ?? (toggle ? element : undefined)) || (inputButton ? element.value : '');
   if (!label) return;
@@ -312,6 +319,7 @@ export function readContext(handles: Map<string, Target>, idOf: (element: Elemen
     const { origin, pathname } = new URL(element.src);
     frame ??= `${origin}${pathname}`.slice(0, 160);
   }
+  const media = mediaState();
   const canvas = !layout && [...document.querySelectorAll('canvas')].some(e => visible(e) && e.clientWidth * e.clientHeight > innerWidth * innerHeight / 12);
   const limit = whole ? 4000 : textLimit;
   const text = source.slice(offset, offset + limit);
@@ -322,7 +330,7 @@ export function readContext(handles: Map<string, Target>, idOf: (element: Elemen
     ...(modal && { modal: true }), ...(captcha && { captcha: true }), ...(loading() && { loading: true }), ...(omitted > 0 && { omittedControls: omitted }),
     ...(source.length > offset + limit && { nextOffset: offset + limit }),
     ...(scrollY + innerHeight * 2 < document.documentElement.scrollHeight && !whole && { moreBelow: true }),
-    ...(canvas && { canvas: true }), ...(frame && { frame }), ...(layout && { layout: surfaces, viewport: `${innerWidth}x${innerHeight}` }),
+    ...(media && { media }), ...(canvas && { canvas: true }), ...(frame && { frame }), ...(layout && { layout: surfaces, viewport: `${innerWidth}x${innerHeight}` }),
     ...(uploads.length && { uploads }), ...(occupiedUploads.length && { occupiedUploads }),
     ...(!text && !elements.length && !canvas && !frame && !uploads.length && !occupiedUploads.length &&
       { limited: 'Nothing readable yet. The page may still be loading, or uses frames or canvas.' }) };

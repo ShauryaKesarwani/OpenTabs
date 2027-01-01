@@ -1,8 +1,9 @@
+import { parseChord } from './keys.ts';
 import { z } from './schema.ts';
 
 const id = z.string().min(1).max(128);
-export const controlKey = z.enum(['Enter', 'Escape', 'Tab', 'Space', 'ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight',
-  'Home', 'End', 'PageUp', 'PageDown', 'Backspace', 'Delete']);
+const chord = z.string().min(1).max(40).refine(text => !!parseChord(text),
+  'is not a key. Use names such as K, 5, Space, Enter, ArrowLeft or F2, joined with + to hold them together. Use type for text.');
 
 // How much of a page the model asks for: words, words with controls, or controls with positions and styles.
 export const readLevels = ['text', 'controls', 'layout'] as const;
@@ -17,7 +18,7 @@ export const pageAction = z.discriminatedUnion('tool', [
   // Positions run from 0 to 1000 across and down the visible page, so image scaling does not matter.
   z.strictObject({ tool: z.literal('click_at'), x: z.number().min(0).max(1000), y: z.number().min(0).max(1000),
     button: z.enum(['left', 'right']).optional() }),
-  z.strictObject({ tool: z.literal('press'), key: controlKey, id: id.optional() }),
+  z.strictObject({ tool: z.literal('press'), keys: z.array(chord).min(1).max(20), id: id.optional() }),
   z.strictObject({ tool: z.literal('select'), id, index: z.int().min(0).max(9999) }),
 ]);
 

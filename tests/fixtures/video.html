@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Video player fixture</title>
+<style>
+  body { margin: 0; font: 16px sans-serif; }
+  #player { position: relative; width: 640px; height: 360px; background: #123; }
+  video, #layer { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #bar { position: absolute; left: 0; bottom: 0; }
+  #player.playing #bar { opacity: 0; }
+</style>
+<h1>Harbour film</h1>
+<div id="player"><video muted playsinline></video><div id="layer"></div>
+  <div id="bar"><button id="play" aria-label="Play (k)">▶</button></div></div>
+<script>
+  // Behaves like a large video site: controls fade out, a click on the picture waits for a double click,
+  // and every control toggles, so a repeated attempt undoes the first.
+  const actions = [];
+  const video = document.querySelector('video');
+  const canvas = Object.assign(document.createElement('canvas'), { width: 64, height: 36 });
+  const paint = canvas.getContext('2d');
+  setInterval(() => { paint.fillStyle = `hsl(${Date.now() / 20 % 360} 50% 50%)`; paint.fillRect(0, 0, 64, 36); }, 50);
+  video.srcObject = canvas.captureStream(20);
+  const toggle = from => { actions.push(from); if (video.paused) video.play(); else video.pause(); };
+  for (const type of ['play', 'pause']) video.addEventListener(type, () => {
+    player.classList.toggle('playing', !video.paused);
+    play.setAttribute('aria-label', video.paused ? 'Play (k)' : 'Pause (k)');
+  });
+  play.addEventListener('click', () => toggle('button'));
+  layer.addEventListener('click', () => setTimeout(() => toggle('picture'), 300));
+  document.addEventListener('keydown', event => {
+    if (event.key === 'k' || event.key === ' ') { event.preventDefault(); toggle(event.code); }
+    else if (!['Shift', 'Control'].includes(event.key)) actions.push(`${event.shiftKey ? 'Shift+' : ''}${event.key}`);
+  });
+</script>
+</html>

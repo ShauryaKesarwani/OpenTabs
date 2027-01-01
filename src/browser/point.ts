@@ -1,4 +1,5 @@
 import { labelRisk, type Risk } from '../agent/policy.ts';
+import { mainPlayer } from './media.ts';
 import { inspectTarget, type Target } from './page-context.ts';
 
 // What a position on screen belongs to: a listed control, or a bare surface such as a game canvas.
@@ -42,7 +43,9 @@ export function pointAt(across: number, down: number): Point | { failed: string 
   } else if (control?.matches('input,select,textarea,[contenteditable]')) return { failed: 'Fields inside a frame cannot be used.' };
   const text = ((control ?? element) as HTMLElement).innerText?.replace(/\s+/g, ' ').trim() ?? '';
   // Large areas hold unrelated words. A short one describes what the click means.
-  const label = element.matches('canvas') ? 'canvas' : text && text.length <= 80 ? text : 'page area';
+  // Players put empty layers over the picture. A click there still means the video.
+  const video = !text && !control && element.ownerDocument === document ? mainPlayer() : undefined;
+  const label = element.matches('canvas') ? 'canvas' : video && document.elementsFromPoint(x, y).includes(video) ? 'Video player' : text && text.length <= 80 ? text : 'page area';
   return { element, label, risk: labelRisk(label), x, y };
 }
 
