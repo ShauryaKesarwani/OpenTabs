@@ -38,11 +38,13 @@ After reloading a temporary extension, refresh any already-open fixture tabs to 
 
 ## Browser tasks and memory
 
+Open the [setup guide](docs/onboarding.md) from the toolbar or Settings to try a safe sample, skip steps or resume setup. The [workflow review](docs/workflow-review.md) links to the local fixtures and limitations.
+
 Choose **Enable across sites & open** once in the popup to request HTTP(S) and tab access together. A lightweight shortcut listener runs on regular pages; hold **right Ctrl** for half a second to open the assistant. Change this under **Settings → Assistant**: record a combination such as Alt + J, or tap one modifier to use it as a hold key. **Open assistant** still works on the current page without the broad grant. **Individual permissions** provides per-site shortcuts and separate tab controls. Firefox may require its own data consent. **Enter** sends, **Shift+Enter** inserts a line break.
 
 **Page on** is the default. It shares filtered page text, field labels and selected link destinations with the configured provider. With tab permission, it includes titles and sites of up to nine other recently used, loaded tabs in the current window. [Tab search and reviewed unloading](docs/tabs.md) work within the same ten-tab limit per request. Switch to **Page off** before sending to exclude page and tab tools; this preference is remembered. Use a model supporting function calls via Chat Completions.
 
-For a flight search, try “Find flights from Mumbai to Kolkata on 1 January.” A pointer marks the target before each edit or click. With a supported vision model, the assistant can request a screenshot of the active page. Inspect the masked preview, then choose **Share for this task** (for games and maps that need a look after each move) or **Share once**.
+See [screenshot controls and recovery](docs/screen.md) for the preview, masking limits and a sample PNG. For a flight search, try “Find flights from Mumbai to Kolkata on 1 January.” A pointer marks the target before each edit or click. With a supported vision model, the assistant can request a screenshot of the active page. Inspect the masked preview, then choose **Share for this task** (for games and maps that need a look after each move) or **Share once**.
 
 **Settings → Providers** offers OpenAI, Groq, Gemini, OpenRouter, FreeInference, Ollama and a custom OpenAI-compatible endpoint. Changing URLs clears the key field. Use **Load models** and **Save providers** to import reported limits or enter a context window manually. The chat meter uses the latest call’s provider token count, including its reply. If usage is missing, an estimate is labeled. Remaining tokens are shown only when the context window is known.
 
@@ -64,7 +66,7 @@ Send `/remember I prefer morning flights` or `Remember that I prefer morning fli
 
 ## Files and application forms
 
-Choose **Add files / Documents** in the assistant or open **Settings → Document library**. Drop files into the extension page or choose **Add files**. Review each file before saving. Supported formats: PDF, PNG, JPEG, WebP, UTF-8 TXT and Markdown, up to 20 MiB each.
+Choose **Add files / Documents** in the assistant or open **Settings → Documents**. Use [Library backup and recovery](docs/documents.md#backup-and-recovery) for an unencrypted local export or to restore into a fresh profile. Drop files into the extension page or choose **Add files**. Review each file before saving. Supported formats: PDF, PNG, JPEG, WebP, UTF-8 TXT and Markdown, up to 20 MiB each.
 
 - **A copy** keeps the bytes in this browser profile. Enable text extraction to make a résumé searchable.
 - **Extracted text only** saves searchable passages without an attachable original. Review the preview first. Text extraction supports up to 100 PDF pages and 200,000 characters. Images and scanned documents have no OCR.

@@ -2,7 +2,7 @@
 
 `[ ]` Pending · `[~]` In progress · `[x]` Done
 
-See [PROJECT_BRIEF.md](PROJECT_BRIEF.md) for scope and acceptance checks.
+See [PROJECT_BRIEF.md](PROJECT_BRIEF.md) for scope and acceptance checks. The [workflow review](docs/workflow-review.md) records local verification and remaining gaps.
 
 ## Scaffold and compatibility
 
@@ -15,7 +15,8 @@ See [PROJECT_BRIEF.md](PROJECT_BRIEF.md) for scope and acceptance checks.
 - [ ] Smoke-test the Firefox development commands on Windows.
 - [ ] Verify a live provider and physical microphone in Zen.
 - [x] Run the extension in Chromium and verify the popup, background check and fixture overlay.
-- [ ] Verify host permissions and screenshot behavior across the target browsers.
+- [x] Verify masked PNG previews and safe denials in Chromium and Firefox ([screen checks](docs/screen.md)).
+- [ ] Verify native optional host and data-consent dialogs and repeat the screenshot checks in Zen.
 - [ ] Compare Vercel AI SDK single-step calls with a direct provider adapter and record the choice and compatibility limits.
 
 ## Visible browser MVP
@@ -29,7 +30,7 @@ See [PROJECT_BRIEF.md](PROJECT_BRIEF.md) for scope and acceptance checks.
 - [x] List and switch permitted tabs and navigate to approved HTTP(S) pages.
 - [x] Look up tabs on demand, with title/site search, recent ordering, pagination and suspended-tab filtering.
 - [x] Expose upload labels without filenames, report limited snapshots and support date fields and native dropdown selection with revalidation.
-- [x] Use generic, compact page tools: viewport, forms, interactive elements, visible text, paginated full text and article extraction. Include up to ten recently used loaded tabs with permission and keep broader search separate.
+- [x] Use generic, compact page tools: viewport, forms, interactive elements, visible text, paginated full text and article extraction. Count the current page once and include up to nine other recently used loaded tabs with permission. Keep broader search paged.
 - [x] Default to Send with page, remember Chat only and keep a permission page for outstanding native browser grants.
 - [x] Offer one optional cross-site setup for tab access and a lightweight right Ctrl shortcut. Verify registration with granted Chromium permissions.
 - [x] Keep the WXT React toolbar with initial sizing, New chat and History. Compare development and built popup rendering in Firefox.
@@ -49,7 +50,7 @@ See [PROJECT_BRIEF.md](PROJECT_BRIEF.md) for scope and acceptance checks.
 - [ ] Add cursor failure states and keyboard cancellation while focus is outside the panel.
 - [ ] Add reload and scoped close-tab actions with revalidation. Keep unrelated tabs untouched.
 - [ ] Investigate native Zen, Firefox and Chrome split views for named tabs. Detect per-browser API support and explain when manual placement is needed.
-- [ ] Add browser-specific tab unloading/discard where supported. Match the requested tab, confirm ambiguous matches and protect active tabs, playing media and unsaved work.
+- [x] [Unload a single verified static tab](docs/tabs.md) after approval. Ask on ambiguity and protect active tabs, media, unsaved work and uncertain states.
 - [ ] Handle SPA changes, open shadow roots, frames with explicit access, downloads and unsupported widgets. Document handoffs for protected pages, CAPTCHA and native dialogs.
 - [x] Add active-tab-only screenshot fallback with scaling, field masking, vision checks and one-time preview approval.
 
@@ -66,7 +67,7 @@ See [PROJECT_BRIEF.md](PROJECT_BRIEF.md) for scope and acceptance checks.
 
 ### Non-cosmetic
 
-- [ ] Support user prompts that need a screenshot by capturing a PNG sample from the PC.
+- [x] Support visible-tab screenshot requests through the existing permission and preview flow. Verify a [masked synthetic PNG](docs/screen-sample.png).
 
 ## Agent MVP
 
@@ -90,7 +91,7 @@ See [PROJECT_BRIEF.md](PROJECT_BRIEF.md) for scope and acceptance checks.
 - [x] Discover labeled icon buttons and comboboxes, add targeted key actions and run native Search clicks and Enter through the same executor.
 - [ ] Verify a complete Google results → travel site → flight results run on a profile with access. Both live sites presented CAPTCHA challenges on the VPS.
 - [x] Open directly after cross-site setup and verify the compact listening orb, synthetic voice-to-task and SPA read in Chromium.
-- [ ] Expand hostile-page and permission-revocation tests. Verify native Firefox data grants.
+- [~] Expand hostile-page and permission-revocation tests. Mocked revocation and stale approvals are covered. Verify native Firefox data grants.
 - [x] Continue approved navigation and tab switches using expiring handoffs. Preserve automatic search continuation across tracking-only redirects.
 - [x] Save incomplete requests in the background. Restore the open panel and conversation across reloads and foreground tabs. Verify Firefox history after reload and Chromium automatic continuation.
 - [x] Submit searches with Enter through the page’s own form. Benchmark automatic arrival, reload and history on a controlled fixture.
@@ -100,7 +101,8 @@ See [PROJECT_BRIEF.md](PROJECT_BRIEF.md) for scope and acceptance checks.
 - [ ] Confirm History on the affected profile and exercise dynamic travel widgets on live sites.
 - [x] Support multiple provider response shapes, report specific validation failures and request one corrected response before dispatch.
 - [x] Match flight fields, delayed airport suggestions and departure days in a controlled fixture. Test the Mumbai → Kolkata direction and a misleading Muli option.
-- [ ] Reconcile uncertain effects after interruption beyond the initial planning step; never replay writes or reuse old approvals.
+- [x] Stop on an unconfirmed edit or upload and reject old approvals across navigation, worker restart and tab changes. Check navigation outcomes before continuing.
+- [ ] Test operating-system crashes and recovery during other consequential effects before expanding the supported actions.
 - [x] Run a repeatable local benchmark for task completion, wrong actions, provider calls and latency (`scripts/benchmark.mjs`).
 - [ ] Benchmark live provider accuracy, cost and latency against the same fixtures before adding reasoning or hybrid routing. Compare indexed targeting with a second planning model only with separate destination consent.
 - [x] Show last-call token use and remaining context from reported usage and model limits, with labeled estimates and manual window settings.
@@ -133,12 +135,14 @@ See [PROJECT_BRIEF.md](PROJECT_BRIEF.md) for scope and acceptance checks.
 - [x] Extract PDF/TXT/Markdown locally. Retrieve up to three keyword-matched excerpts with filename and chunk references from individually shared documents. Verify deletion and revocation.
 - [x] Attach a selected document once to an explicitly reviewed destination and file field. Test on a local non-submitting fixture.
 - [x] Report occupancy without field values and offer a private saved-copy picker in chat with destination and field confirmation.
-- [ ] Test handle permission renewal, moved/renamed and duplicate files, version replacement, quota exhaustion, migration, backup/restore and large libraries in each browser. Add visible storage use and clear/export/import for the whole library.
+- [x] [Back up and restore documents](docs/documents.md#backup-and-recovery), show usage and quota, confirm clearing, skip duplicates, preserve versions, reselect references and verify rollback on simulated quota failure.
+- [ ] Test handle permission renewal, moved/renamed files, native Firefox restore UI, actual disk exhaustion, migration and large libraries in each browser.
 - [ ] Add optional local OCR for images and scanned PDFs, page numbers, document categories, sensitivity and expiry. Identify outdated résumés and transcripts before reuse.
 - [x] Keep reviewed resume USERINFO with its source, separate chat facts from PREFERENCES, test restart recall, three synthetic forms, revocation and one-use attachment.
 - [~] Separate confirmed profile facts, preferences, learned suggestions, evidence documents, observations and task logs. Track source, timestamps, confidence, category, scope, sensitivity and correction/deletion history.
 - [~] Preview and approve fact extraction from résumés, transcripts and free text. Resolve duplicates and contradictions. Preserve links to source passages and let users keep or remove the source independently.
-- [~] Build job and college application fixtures: map field labels to confirmed facts, cite evidence, ask about gaps, propose the correct file/version, verify changes and stop before submission. Test missing facts, malicious documents and incorrect file suggestions.
+- [x] Verify [college, work and survey forms](docs/form-workflows.md) with repeated labels, gaps, competing resumes, exact attachment bytes, stale field groups and zero submissions in Chromium and Firefox.
+- [ ] Evaluate automatic file recommendations, malicious documents and custom drop-only widgets. Keep version choice under user control.
 - [ ] Add provider- and domain-specific sharing controls and a per-task context preview. Check consent again when a document, provider or task changes. Exclude credentials and avoid sending complete profiles or documents.
 - [x] Import preferences from ChatGPT or Claude: one prompt in a new tab, capture of the marked answer, local filtering, review, then save. Offer a prompt to copy into any other assistant. Verify with a stand-in page.
 - [ ] Verify the import with signed-in ChatGPT and Claude accounts. Both page layouts can change.
@@ -148,20 +152,21 @@ See [PROJECT_BRIEF.md](PROJECT_BRIEF.md) for scope and acceptance checks.
 
 ## Learning while using OpenTabs
 
-- [~] Verify editable personality, learning cadence, site controls, commands and a local dated journal across restarts. See [learning](docs/learning.md) and the [Hermes source review](docs/hermes-reference.md).
+- [x] Verify editable personality, learning cadence, site controls, commands and a local dated journal across restarts. See [learning](docs/learning.md) and the [Hermes source review](docs/hermes-reference.md).
 
-- [x] Local learning, on by default since December 2026, every four turns for recognized chat preferences. Store suggestions privately and allow inspection, editing, sharing and deletion.
+- [x] Learn recognized chat preferences locally every four turns by default. This has been enabled by default since December 2026. Store suggestions privately and allow inspection, editing, sharing and deletion.
 - [x] Add separate opt-ins for first-person chat facts and a requested new-tab preference without page content or history.
-- [ ] Expand correction handling and add a separate opt-in for coarse browsing preferences, site exclusions and retention limits.
+- [x] Block excluded sites, suppress a deleted or corrected signal, invalidate stale reviews and check memory and document deletion after restart.
+- [ ] Add a separate opt-in for coarse browsing preferences and configurable retention limits.
 - [ ] Aggregate minimal local evidence, e.g. repeated choices of a music service. Never record arbitrary page histories, keystrokes, credentials, private windows or sensitive form contents.
 - [ ] Propose memories with evidence and confidence. Let users accept, edit, reject or suppress suggestions. Inferred information cannot authorize actions or become a confirmed application fact automatically.
 - [ ] Consolidate duplicate observations locally on a bounded schedule. Ask before sending excerpts to a model. Support inspection, correction, deletion, export, import and clearing observations, derived indexes and related suggestions.
-- [ ] Verify learning-off, excluded domains, private sessions, expiration, accidental re-learning after deletion and prompt-injection cases with controlled fixtures.
+- [~] Pause, exclusions, correction, restart, private-source validation and generated-choice injection are covered. Exercise a real private browser session and configurable expiration.
 
 ## Onboarding
 
-- [ ] Guide the first run in a few short steps: connect a provider, choose voice or chat, allow site access, set the shortcut, import preferences from ChatGPT or Claude, and try one safe sample task.
-- [ ] Explain each permission right before its browser prompt. Let users skip and return to any step from Settings.
+- [x] [Guide the first run](docs/onboarding.md) in seven resumable steps to connect a provider, choose voice or chat, allow site access, set the shortcut, import preferences from ChatGPT or Claude, and try one safe sample task.
+- [x] Explain each setup permission before its browser prompt. Let users skip and return to any step from Settings.
 
 ## Open extension standard
 
@@ -178,7 +183,6 @@ OpenTabs is meant to be an open base that people extend for their own browser wo
 ## Later integrations and release
 
 - [ ] Evaluate a small WebAssembly Linux environment for local work, including isolation, resource cost and browser compatibility.
-
 - [x] Review OpenAI and OpenCode auth docs, add OpenCode Console API preset and mock missing, rejected and unauthorized keys (docs/provider-access.md).
 - [ ] Obtain provider-approved client registration, redirects and inference entitlement before implementing account sign-in.
 - [x] Add one local alarm with optional recurrence, missed-run handling, toolbar badge and opt-in unfinished-chat nudges.
