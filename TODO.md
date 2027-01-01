@@ -166,6 +166,8 @@ See [PROJECT_BRIEF.md](PROJECT_BRIEF.md) for scope and acceptance checks. The [w
 ## Onboarding
 
 - [x] [Guide the first run](docs/onboarding.md) in seven resumable steps to connect a provider, choose voice or chat, allow site access, set the shortcut, import preferences from ChatGPT or Claude, and try one safe sample task.
+- [x] Rewrite the README for users, move reference detail to [usage](docs/usage.md) and [setup](docs/setup.md), and record [repeatable demos](scripts/record-demos.mjs).
+- [ ] Record the YouTube demo through playback on a home connection. YouTube asked this server for a human check.
 - [x] Explain each setup permission before its browser prompt. Let users skip and return to any step from Settings.
 
 ## Open extension standard
