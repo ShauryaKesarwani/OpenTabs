@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>Product Design Intern · Fieldwork</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f4ee;color:#14241d;font:18px/1.5 Arial,sans-serif;--g:#104e38;--l:#cbed79}
+header{display:flex;align-items:center;justify-content:space-between;height:84px;width:86%;border-bottom:1px solid #c9cec4;margin:auto}
+.logo{display:flex;align-items:center;gap:11px;font-size:28px;letter-spacing:-1.3px;font-weight:bold}
+.logo i{display:block;width:27px;height:27px;background:repeating-linear-gradient(90deg,#144c39 0 7px,transparent 7px 10px);transform:skew(-21deg);margin-left:5px}
+.meta,small{font-size:13px;letter-spacing:1.7px;text-transform:uppercase;font-weight:bold}
+.meta{display:flex;align-items:center;gap:16px}.meta:before{content:'';width:9px;height:9px;background:#487954;border-radius:100%}
+main{width:86%;margin:55px auto;display:grid;grid-template-columns:55% 39%;justify-content:space-between;align-items:start}
+small{color:#367451}h1{font-size:clamp(60px,6vw,94px);line-height:1;letter-spacing:-.068em;font-weight:500;margin:20px 0 24px}
+h2{font-size:50px;font-weight:500;letter-spacing:-.054em;line-height:1.1;margin:14px 0 34px}
+p{max-width:505px;color:#43534b;margin:22px 0 32px;font-size:20px;line-height:1.5}
+button{background:var(--g);color:white;font:bold 17px Arial;border:0;border-radius:50px;cursor:pointer;display:inline-flex;align-items:center;gap:42px;padding:16px 23px}
+button:hover,button:focus-visible{background:#0a3624}button span{font-size:24px;line-height:1}
+.chips{display:flex;gap:9px}.chips span{border-radius:50px;padding:6px 15px;border:1px solid #bec8b9;font-size:15px}
+.art{border-radius:6px;background:var(--g);color:var(--l);overflow:hidden;aspect-ratio: .91;display:grid;place-items:center;position:relative}
+.art svg{width:119%;height:100%;position:absolute}.art b{position:absolute;left:23px;bottom:19px;color:white;font-size:13px;letter-spacing:.15em;text-transform:uppercase}
+aside{padding:29px 31px;background:#e7ecdd;border-radius:8px;margin-top:6px}
+aside h3{font-weight:500;line-height:1.1;font-size:31px;letter-spacing:-1.3px;margin:14px 0}aside p{margin:0;font-size:16px}
+[hidden]{display:none}form{display:grid;grid-template-columns:1fr 1fr;gap:20px;max-width:590px}
+label{font-size:16px;font-weight:600;display:grid;gap:7px}label:nth-child(n+3),form button{grid-column:1/-1;justify-self:stretch}
+input{border:1px solid #aebbad;border-radius:6px;background:#fffefa;font:18px Arial;color:inherit;min-width:0;width:100%;padding:14px}
+input:focus{outline:2px solid #4a8557}input[type=file]{padding:10px;font-size:16px}input::file-selector-button{border:none;border-radius:4px;background:#e7ecdd;color:#19432c;font:bold 15px Arial;padding:8px 13px;margin-right:14px;cursor:pointer}
+form button{justify-self:start;margin-top:12px}dl{margin:0 0 28px}dt{font-size:14px;color:#446150}dd{border-bottom:1px solid #bcc7b9;margin:0 0 15px;padding:3px 0 12px;font-size:22px}
+@media(max-width:850px){main{grid-template-columns:1fr;gap:30px}.art{aspect-ratio:2}h1{font-size:54px}.meta{font-size:10px}.chips{flex-wrap:wrap}form{grid-template-columns:1fr}}
+</style></head>
+<body><header><div class="logo"><i></i>Fieldwork</div><div class="meta">Student careers</div></header>
+<main id="listing"><section><small>Design team &nbsp; / &nbsp; Summer 2027</small><h1>Product Design<br>Intern</h1>
+<div class="chips"><span>Remote</span><span>12 weeks</span><span>Paid internship</span></div>
+<p>Help students get around campus. You’ll interview riders and prototype a new transit map in Figma. Our summer cohort starts June 7.</p>
+<button type="button" id="open">Start application <span>↗</span></button></section>
+<div class="art"><svg aria-hidden="true" viewBox="0 0 500 500" fill="none">
+<defs><path id="petal" d="M250 250C34 149 158 4 250 4C342 4 466 149 250 250" fill="currentColor"/></defs>
+<g transform="translate(0 -12) rotate(23 250 250)"><use href="#petal"/><use href="#petal" transform="rotate(90 250 250)"/><use href="#petal" transform="rotate(180 250 250)"/><use href="#petal" transform="rotate(270 250 250)"/>
+<circle cx="250" cy="250" r="89" fill="#104e38"/><circle cx="250" cy="250" r="28" fill="#fc9e52"/></g></svg><b>Fieldwork &nbsp; / &nbsp; 27</b></div></main>
+<main hidden id="apply"><section><small>Product Design Intern</small><h2>Your application</h2>
+<form autocomplete="off"><label>University<input required type="text"></label><label>Major<input required type="text"></label><label>Skills<input required type="text"></label>
+<label for="resume">Resume<input id="resume" required type="file" accept=".txt,.pdf"></label>
+<button type="button" id="review">Review application <span>→</span></button></form></section>
+<aside><small>Fieldwork &nbsp; / &nbsp; Summer 2027</small><h3>Product Design Intern</h3><p>Remote &nbsp; · &nbsp; 12 weeks &nbsp; · &nbsp; Starts June 7</p></aside></main>
+<main hidden id="check"><section><small>Product Design Intern</small><h2>Review your application</h2><dl></dl><button type="button" id="edit">Edit details <span>↗</span></button></section>
+<aside><small>Fieldwork &nbsp; / &nbsp; Summer 2027</small><h3>Draft</h3><p>Your application hasn’t been submitted.</p></aside></main>
+<script>
+const $=id=>document.getElementById(id),form=document.querySelector('form');
+function show(id){for(const m of document.querySelectorAll('main'))m.hidden=m.id!==id}
+$('open').onclick=()=>show('apply');
+form.onsubmit=e=>e.preventDefault();
+$('review').onclick=()=>{
+ if(!form.reportValidity())return;
+ const dl=document.querySelector('dl');dl.replaceChildren();
+ for(const field of form.querySelectorAll('input')){
+ const label=document.createElement('dt'),value=document.createElement('dd');
+ label.textContent=field.labels[0].textContent;value.textContent=field.type==='file'?field.files[0].name:field.value;dl.append(label,value)}
+ show('check')
+};
+$('edit').onclick=()=>show('apply');
+</script></body></html>

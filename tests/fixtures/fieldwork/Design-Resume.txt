@@ -1,0 +1,7 @@
+PRODUCT DESIGN  /  STUDENT PORTFOLIO
+University: Northlake College
+Major: Interaction Design
+Skills: Figma, prototyping, user research
+
+STUDIO PROJECT
+Mapped a campus bus route and prototyped an accessible trip planner.
