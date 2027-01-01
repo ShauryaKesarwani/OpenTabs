@@ -14,7 +14,8 @@ import { BudgetError } from '../providers/budget';
 import { matchesFact, resumeFill } from '../documents/profile';
 import { listDocuments } from '../documents';
 import { readDocuments, DocumentReadError } from '../documents/retry';
-import { learnNote, remember, relevantMemories } from '../memory';
+import { getPolicy, learningScope, type LearningScope } from '../settings/learning';
+import { remember, relevantMemories, reviewNewTab } from '../memory';
 import { completedSteps, controls, localSearch, maxRepeats, nextDecision, repeats, type Context, type Decision, type Planned } from './loop';
 import { canRestart, checkpoint as save, recoverCheckpoints } from './checkpoint';
 import { matches, resumedContext, type Continuation, type Navigation } from './continuation';
@@ -41,6 +42,8 @@ type Task = {
   todos: string[];
   deadline: number;
   privateTab: boolean;
+  learning?: LearningScope;
+  requestedTab?: string;
   stopped?: boolean;
   failures: number;
   // The model's choice for the pages that follow, from read with keep.
@@ -237,9 +240,8 @@ async function act(task: Task, pending: Pending, answer?: string): Promise<Agent
         // A page or provider opening a tab on its own is not a preference signal.
         if (!task.privateTab && action.tool === 'navigate' && action.newTab && target.tabId !== scope.tabId &&
             /\bin a new tab[.!]?$/i.test(task.goal) && !/\b(no|not|never|avoid|don't)\b/i.test(task.goal)) {
-          void browser.storage.local.get('learnNavigation').then(data => {
-            if (data.learnNavigation === true) return learnNote('Prefer opening links in new tabs.', 'navigation');
-          }).catch(() => {});
+          task.requestedTab = target.url;
+          await reviewNewTab(task.learning, scope.url, target.url).catch(() => {});
         }
         if ((action.tool === 'navigate' || action.tool === 'switch_tab') && (answer === 'Allow & pause' || task.privateTab)) {
           return await pause(task, action, id, { tabId: target.tabId, url: target.url });
@@ -399,11 +401,12 @@ async function plan(task: Task): Promise<AgentReply | Pending> {
     else {
       const first = !context.steps.length;
       const labels = suspicious ? [] : controls(context).filter(e => !e.filled && e.role === 'textbox').map(e => e.label);
-      const [known, tabs, instructions, skills] = await Promise.all([
+      const [known, tabs, instructions, skills, policy] = await Promise.all([
         task.privateTab ? { preferences: [], memories: [] } : relevantMemories(task.goal, labels, signal),
         start.browserMode && !task.privateTab && first ? executorFor(task).recentTabs() : undefined,
-        getInstructions(), getSkills(),
+        getInstructions(), getSkills(), getPolicy().catch(() => undefined),
       ]);
+      context.personality = policy?.personality;
       context.instructions = instructions;
       context.skills = relevantSkills(skills, task.goal, start.browserMode ? scope.url : undefined);
       ({ preferences: context.preferences, memories: context.memories } = known);
@@ -503,7 +506,10 @@ async function run(task: Task, pending?: Pending, answer?: string) {
   try {
     const { start, scope } = task;
     if (!pending && !completedSteps(task.context)) {
-      if (!task.privateTab) await recordChat(start, scope.tabId);
+      if (!task.privateTab) {
+        if (!start.reconnect) task.learning = await learningScope({ url: scope.url, privateTab: false }).catch(() => undefined);
+        await recordChat(start, scope.tabId);
+      }
       await checkpoint(task, 'started');
     }
     if (start.browserMode && !(pending ? await canShareContext() : await ensureAccess('page', task.abort.signal))) {
@@ -535,7 +541,12 @@ async function run(task: Task, pending?: Pending, answer?: string) {
       : 'Task interrupted. Check the page, provider settings and tool support before retrying.' });
   }
   if (!task.privateTab && 'text' in reply && !reply.transferred) {
-    const saved = await recordChat(task.start, task.scope.tabId, reply.text).catch(() => undefined);
+    const tab = await browser.tabs.get(task.scope.tabId).catch(() => undefined);
+    const turn = task.learning && tab?.incognito === false && (!tab.url || tab.url === task.scope.url) ? {
+      source: task.learning, destination: task.scope.url, newTab: task.requestedTab,
+      tools: task.context.steps.map(step => step.action.tool),
+    } : undefined;
+    const saved = await recordChat(task.start, task.scope.tabId, reply.text, turn).catch(() => undefined);
     if (!saved) reply.notice = 'Could not save the reply in History.';
     else if ('learned' in saved && saved.learned) reply.notice = 'New local memories to review in Settings → Memories.';
   }
@@ -624,7 +635,8 @@ export function installAgent() {
     const request = parsed.data;
     if (request.type === 'remember') {
       if (tab.incognito) { respond({ error: 'Memory is disabled in private tabs.' }); return; }
-      void remember(request.text).then(() => respond({ text: 'Saved locally in Settings.' }),
+      void remember(request.text, { url: sender.url, privateTab: tab.incognito }).then(saved =>
+        respond(saved ? { text: 'Saved locally in Settings.' } : { error: 'Learning is paused or blocked here.' }),
         () => respond({ error: 'Could not save this memory.' }));
       return true;
     }

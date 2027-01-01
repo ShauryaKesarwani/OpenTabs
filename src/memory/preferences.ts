@@ -19,8 +19,8 @@ export function signals(text: string): { note: string; explicit: boolean }[] {
   return rules.flatMap(([note, pattern]) => pattern.test(text) ? [{ note, explicit }] : []);
 }
 
-export function candidates(turns: ReturnType<typeof signals>[]) {
-  if (turns.length !== 4) return [];
+export function candidates(turns: ReturnType<typeof signals>[], interval = 4) {
+  if (turns.length !== interval || interval < 2 || interval > 10) return [];
   const result = rules.flatMap(([note]) => {
     const evidence = turns.flat().filter(item => item.note === note);
     return evidence.length >= 2 || evidence.some(item => item.explicit)
@@ -30,4 +30,13 @@ export function candidates(turns: ReturnType<typeof signals>[]) {
     return result.filter(item => item.note !== rules[0][0] && item.note !== rules[1][0]);
   }
   return result;
+}
+
+// Keep only a fixed rule or field name after a correction. No old values or chat text.
+export function signalKey(text: string) {
+  const field = /^(University|Major|Employer|Industry|Job title):/i.exec(text)?.[1];
+  if (field) return 'fact:' + field.toLowerCase();
+  const index = rules.findIndex(([note]) => note.toLowerCase() === text.toLowerCase());
+  // Stable identifiers, independent of editable wording.
+  return ['brief', 'detail', 'bullets', 'tables', 'metric', 'morning', 'direct', 'rail', 'tabs', 'dark'][index];
 }

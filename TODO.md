@@ -148,6 +148,8 @@ See [PROJECT_BRIEF.md](PROJECT_BRIEF.md) for scope and acceptance checks.
 
 ## Learning while using OpenTabs
 
+- [~] Verify editable personality, learning cadence, site controls, commands and a local dated journal across restarts. See [learning](docs/learning.md) and the [Hermes source review](docs/hermes-reference.md).
+
 - [x] Local learning, on by default since December 2026, every four turns for recognized chat preferences. Store suggestions privately and allow inspection, editing, sharing and deletion.
 - [x] Add separate opt-ins for first-person chat facts and a requested new-tab preference without page content or history.
 - [ ] Expand correction handling and add a separate opt-in for coarse browsing preferences, site exclusions and retention limits.
@@ -174,6 +176,8 @@ OpenTabs is meant to be an open base that people extend for their own browser wo
 - [ ] Publish the format, a sample skill and a contributor guide, and add contract tests for third-party additions.
 
 ## Later integrations and release
+
+- [ ] Evaluate a small WebAssembly Linux environment for local work, including isolation, resource cost and browser compatibility.
 
 - [x] Review OpenAI and OpenCode auth docs, add OpenCode Console API preset and mock missing, rejected and unauthorized keys (docs/provider-access.md).
 - [ ] Obtain provider-approved client registration, redirects and inference entitlement before implementing account sign-in.

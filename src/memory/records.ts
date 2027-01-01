@@ -6,6 +6,8 @@ export interface Memory {
   text: string;
   source: 'user-command' | 'learned' | 'imported' | 'chat-fact' | 'navigation';
   evidenceCount?: number;
+  evidenceTurns?: number;
+  signal?: string;
   createdAt: number;
   updatedAt: number;
   scope: 'local' | 'chat';

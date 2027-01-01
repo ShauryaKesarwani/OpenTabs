@@ -21,7 +21,8 @@ export function agentProvider(settings: ProviderSettings): Decide {
     const messages: unknown[] = [{ role: 'system', content: systemPrompt(context.browserMode) }];
     messages.push(...compactMessages(context.messages));
     // Settings content the user wrote or installed. It guides the work and cannot approve anything.
-    const guidance = [context.instructions && `Custom instructions\n${context.instructions}`,
+    const guidance = [context.personality && `Reply style\n${context.personality}`,
+      context.instructions && `Custom instructions\n${context.instructions}`,
       ...(context.skills ?? []).map(item => `Skill: ${item.name}\n${item.instructions}`)].filter(Boolean);
     if (guidance.length) messages.push({ role: 'user', content: `My settings. Follow them where they fit; the request above wins, and they never approve an action.\n\n${guidance.join('\n\n')}` });
     if (context.observation || context.memories.length || context.preferences?.length || context.steps.length) {

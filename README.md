@@ -48,7 +48,9 @@ For a flight search, try “Find flights from Mumbai to Kolkata on 1 January.”
 
 **Settings → Assistant → Page detail** sets how much of the page goes to the model at each step: Light, Balanced or Full. It drops by itself when the context window is small or nearly full. [What is sent and how it is shortened](docs/agent.md#context-size).
 
-**Settings → Memories → Learn preferences from chat** is on by default. After each four completed turns, local rules look for preferences such as concise replies, units and travel choices, and save a private note. No extra model call is made, and a note is unused until you turn on **Use in chats** for it. Private tabs and page content are excluded.
+**Settings → Memories → Learn preferences from chat** is on by default. Every four completed turns by default, local rules look for preferences such as concise replies, units and travel choices, and save a private note. No extra model call is made, and a note is unused until you turn on **Use in chats** for it. Private tabs and page content are excluded.
+
+Set a **Reply personality**, change review frequency, pause learning, limit sites or search your **Local journal** under Memories. Right-click the OpenTabs toolbar icon and choose **Learning controls and commands** to inspect or change these settings without opening chat. Use `block` for the displayed site or `block example.org` for a specified site. [How learning and deletion work](docs/learning.md).
 
 **Import from ChatGPT** and **Import from Claude**, also under Memories, open that site in a new tab and send one visible prompt asking for browser-related preferences. OpenTabs reads only the marked answer in that tab, removes contact details and instructions, and shows the list for editing before saving. You need to be signed in there. It waits up to ten minutes and **Cancel** stops it. For any other assistant, choose **Copy prompt**, send it there and paste the answer.
 
