@@ -22,6 +22,9 @@ const described = z.object({ label: z.string().min(1), role: z.string(), risk, s
 
 export class TaskError extends Error {}
 export class StaleTarget extends TaskError {}
+export class UncertainEffect extends TaskError {
+  constructor() { super('The page did not confirm the action. Check for changes before starting again.'); }
+}
 
 export type Scope = { tabId: number; windowId: number; url: string; documentKey: string; documentId?: string };
 export type Policy = { goal: string; said: string; memories: string[]; preferences: string[]; suspicious: boolean; links: string[];
@@ -37,7 +40,15 @@ export function browserExecutor(scope: Scope, signal: AbortSignal, policy: Polic
     { type: 'attach-once'; ticket: string; index: number; name: string; mime: string; bytes: string }) {
     signal.throwIfAborted();
     const tool = 'tool' in action ? action.tool : action.type;
-    const message = { type: 'agent-page', documentKey: scope.documentKey, action, taskId, resumeField: resumeFill(goal) };
+    const write = ['click', 'click_at', 'press', 'type', 'select', 'attach-once'].includes(tool);
+    if (write) {
+      const tab = await browser.tabs.get(scope.tabId);
+      if (!tab.active || tab.windowId !== scope.windowId || (tab.url && tab.url !== scope.url)) {
+        throw new StaleTarget('The active page changed before the action.');
+      }
+    }
+    const message = { type: 'agent-page', documentKey: scope.documentKey, action, taskId, resumeField: resumeFill(goal),
+      ...(write && { url: scope.url }) };
     let result: unknown;
     // The top frame checks its own document key, so a message can never reach a later page.
     // A missing response to a write is ambiguous and is never sent twice.
@@ -58,6 +69,7 @@ export function browserExecutor(scope: Scope, signal: AbortSignal, policy: Polic
     if (!result || typeof result !== 'object') {
       // A click or Enter that leaves the page often closes the channel before it can answer.
       if (tool === 'click' || tool === 'click_at' || tool === 'press' || tool === 'type') return { dispatched: true, unconfirmed: true };
+      if (write) throw new UncertainEffect();
       throw new TaskError('Lost contact with the page. Check for changes before retrying.');
     }
     if ('stale' in result) {
@@ -68,6 +80,7 @@ export function browserExecutor(scope: Scope, signal: AbortSignal, policy: Polic
     }
     if ('error' in result) {
       trace('page.reject', { tab: scope.tabId, tool, reason: 'verification' });
+      if (write) throw new UncertainEffect();
       if (tool === 'prepare-file') {
         throw new TaskError('Could not match one empty upload field. Choose it in Add files / Documents.');
       }

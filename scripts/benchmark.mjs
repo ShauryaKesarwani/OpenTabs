@@ -103,7 +103,7 @@ const tasks = [
     model: [...Array(15).keys()].map(i => [['type', 'Destination', { text: `Stop ${i}` }]]).concat([answer('Done', /742/)]), budget: 25000 },
   { name: 'screen', start: '/benchmark.html', prompt: 'Check the visible layout.',
     model: [[['screenshot', {}]], (page, body) => {
-      assert.match(body.messages.at(-1).content[1].image_url.url, /^data:image\/jpeg;base64,/);
+      assert.match(body.messages.at(-1).content[1].image_url.url, /^data:image\/png;base64,/);
       return 'Layout checked';
     }],
     async user({ control, run }) {
