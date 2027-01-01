@@ -20,10 +20,14 @@ export function chunks(text: string): string[] {
   return parts;
 }
 
+export function cite(source: string, index: number, part: string) {
+  return `[${source}, chunk ${index + 1}] ${part}`;
+}
+
 export function rankExcerpts(terms: Set<string>, name: string, parts: string[]) {
   const source = name.replace(/\s+/gu, ' ').slice(0, 120);
   return parts.map((part, index) => ({
     score: [...keywords(part)].filter((word) => terms.has(word)).length,
-    text: `[${source}, chunk ${index + 1}] ${part}`,
+    text: cite(source, index, part),
   })).filter(({ score }) => score > 0).sort((a, b) => b.score - a.score).slice(0, 3);
 }

@@ -139,6 +139,7 @@ See [PROJECT_BRIEF.md](PROJECT_BRIEF.md) for scope and acceptance checks. The [w
 - [x] [Back up and restore documents](docs/documents.md#backup-and-recovery), show usage and quota, confirm clearing, skip duplicates, preserve versions, reselect references and verify rollback on simulated quota failure.
 - [ ] Test handle permission renewal, moved/renamed files, native Firefox restore UI, actual disk exhaustion, migration and large libraries in each browser.
 - [ ] Add optional local OCR for images and scanned PDFs, page numbers, document categories, sensitivity and expiry. Identify outdated résumés and transcripts before reuse.
+- [x] Fill forms from an ordinary shared resume without labeled lines, with a review for each value (docs/resume-workflow.md).
 - [x] Keep reviewed resume USERINFO with its source, separate chat facts from PREFERENCES, test restart recall, three synthetic forms, revocation and one-use attachment.
 - [~] Separate confirmed profile facts, preferences, learned suggestions, evidence documents, observations and task logs. Track source, timestamps, confidence, category, scope, sensitivity and correction/deletion history.
 - [~] Preview and approve fact extraction from résumés, transcripts and free text. Resolve duplicates and contradictions. Preserve links to source passages and let users keep or remove the source independently.

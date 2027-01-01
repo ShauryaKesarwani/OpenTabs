@@ -184,6 +184,44 @@ try {
   assert.match(blocked.error, /No matching shared resume/);
   assert.equal(await revoke.page.inputValue('#fact'), '');
   console.log('Revocation during approval blocked the edit');
+  // A resume without labeled lines: nothing until it is shared, then all of it, with a review for each value.
+  await settings.locator('#documents input[type=file]').first().setInputFiles({ name: 'Resume.txt', mimeType: 'text/plain',
+    buffer: Buffer.from('Asha Example | asha@example.com\nEducation\nExample Institute, Mumbai\nSkills\nFastAPI') });
+  await settings.getByLabel('A copy in this browser').check();
+  await settings.getByLabel('Extract and keep').check();
+  await settings.getByRole('button', { name: 'Save document' }).click();
+  const shareText = settings.getByLabel('Share relevant text');
+  await shareText.waitFor();
+  const ordinary = await fixture(worker, 'ordinary');
+  step = undefined;
+  await ordinary.start('Fill this form from my resume');
+  assert.match(requests.at(-1).messages.at(-1).content, /sharing is off/);
+  assert.doesNotMatch(requests.at(-1).messages.at(-1).content, /Asha|Institute/);
+  await settings.bringToFront();
+  await shareText.click();
+  await settings.getByText('Sharing enabled.').waitFor();
+  await ordinary.page.bringToFront();
+  let typed = 0;
+  const field = (input, label) => input.match(new RegExp('(\\S+) textbox "' + label + '"'))?.[1];
+  step = input => [() => call('type', { id: field(input, 'University'), text: 'Example Institute' }),
+    () => call('type', { id: field(input, 'GPA'), text: '9.9' })][typed++]?.() ?? { content: 'Done' };
+  let review = await ordinary.start('Fill this form from my resume');
+  const sent = requests.at(-1).messages.at(-1).content;
+  assert.match(sent, /RESUME TEXT[\s\S]*Asha Example[\s\S]*FastAPI/);
+  assert.equal(review.prompt?.kind, 'approval', JSON.stringify(review));
+  assert.ok(!review.prompt.automatic && !review.prompt.text.includes('Not found'));
+  review = await ordinary.send(worker, { type: 'agent-next', turn: review.turn, answer: 'Allow once' });
+  assert.equal(await ordinary.page.inputValue('#fact'), 'Example Institute');
+  assert.ok(!review.prompt?.automatic, JSON.stringify(review));
+  assert.match(review.prompt.text, /9\.9[\s\S]*Not found word for word/);
+  await settings.bringToFront();
+  await shareText.click();
+  await settings.getByText('Sharing disabled.').waitFor();
+  await ordinary.page.bringToFront();
+  const late = await ordinary.send(worker, { type: 'agent-next', turn: review.turn, answer: 'Allow once' });
+  assert.match(late.error, /sharing changed/);
+  assert.equal(await ordinary.page.inputValue('#unknown'), '');
+  console.log('Ordinary resume filled after review; revocation blocked the next edit');
   await settings.getByLabel('Suggest a preference').click();
   await settings.waitForFunction(async () => (await chrome.storage.local.get('learnNavigation')).learnNavigation);
   const browse = await fixture(worker, 'browse');

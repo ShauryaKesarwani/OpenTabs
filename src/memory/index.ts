@@ -1,7 +1,8 @@
 import { createMemory, reviseMemory, selectMemories, sharedPreferences, statedFact, type Memory } from './records.ts';
 import { readDocuments } from '../documents/retry';
 import { profileContext, profileGrant, resumeFill, wantsProfile } from '../documents/profile';
-import { listDocuments, documentExcerpts } from '../documents';
+import { listDocuments, documentExcerpts, documentParts } from '../documents';
+import { resumeMode, resumeText, wantsResumeText } from '../documents/resume';
 import { getPolicy, learnIfAllowed, withLearningLock, type LearningScope } from '../settings/learning';
 import { permits, type Source } from './policy';
 import { candidates, signalKey, signals } from './preferences';
@@ -103,14 +104,18 @@ export async function listMemories(): Promise<Memory[]> {
 export async function relevantMemories(query: string, labels: string[] = [], signal?: AbortSignal) {
   const form = resumeFill(query);
   const [records, excerpts, documents] = await readDocuments(() => Promise.all([
-    listMemories(), form ? [] : documentExcerpts(query), wantsProfile(query) ? listDocuments() : [],
+    listMemories(), form ? [] : documentExcerpts(query), form || wantsProfile(query) ? listDocuments() : [],
   ]), signal);
+  const mode = resumeMode(query, documents);
+  const resume = mode === 'text' && wantsResumeText(query)
+    ? await readDocuments(() => resumeText(documents, documentParts), signal) : undefined;
   const preferences = sharedPreferences(records);
   const profile = profileContext(documents, query, labels);
   // A generic chat fact or a second, unreviewed text copy must not substitute
   // for missing, outdated or conflicting application evidence.
   const notes = form ? [] : selectMemories(records, query).filter(text => !preferences.includes(text));
-  return { preferences, memories: [...profile, ...notes, ...excerpts], grant: profileGrant(documents) };
+  return { preferences, memories: [...new Set([...resume?.memories ?? [], ...profile, ...notes, ...excerpts])], mode,
+    grant: resume?.grant ?? profileGrant(documents) };
 }
 
 export function importPreferences(items: string[], share: boolean, source?: ImportSource) {

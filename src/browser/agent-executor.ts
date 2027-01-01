@@ -6,7 +6,7 @@ import type { Action } from '../agent/tools';
 import type { Progress } from '../protocol/agent';
 import type { PageAction, ReadLevel } from '../protocol/page-tools';
 import { readDocuments } from '../documents/retry';
-import { resumeFill } from '../documents/profile';
+import { quotes, type ResumeMode } from '../documents/resume';
 import { getDocumentFile, listDocuments } from '../documents';
 import { providerPermission } from '../settings/provider';
 import { trace } from '../agent/diagnostics';
@@ -27,12 +27,12 @@ export class UncertainEffect extends TaskError {
 }
 
 export type Scope = { tabId: number; windowId: number; url: string; documentKey: string; documentId?: string };
-export type Policy = { goal: string; said: string; memories: string[]; preferences: string[]; suspicious: boolean; links: string[];
+export type Policy = { goal: string; said: string; memories: string[]; preferences: string[]; suspicious: boolean; links: string[]; resume?: ResumeMode;
   // The user shared the screen of this site for the whole task, so its canvas may be clicked too.
   screen?: boolean };
 
 export function browserExecutor(scope: Scope, signal: AbortSignal, policy: Policy, taskId: string) {
-  const { goal, said, memories, preferences, suspicious, links, screen } = policy;
+  const { goal, said, memories, preferences, suspicious, links, screen, resume } = policy;
   const { origin } = new URL(scope.url);
   async function page(action: PageAction | { tool: 'describe'; id: string; preview?: string } | { tool: 'settle' } | { tool: 'observe'; detail: PageDetail; level?: ReadLevel } |
     { tool: 'describe-point'; x: number; y: number; preview?: boolean } |
@@ -47,7 +47,7 @@ export function browserExecutor(scope: Scope, signal: AbortSignal, policy: Polic
         throw new StaleTarget('The active page changed before the action.');
       }
     }
-    const message = { type: 'agent-page', documentKey: scope.documentKey, action, taskId, resumeField: resumeFill(goal),
+    const message = { type: 'agent-page', documentKey: scope.documentKey, action, taskId, resumeField: resume === 'facts',
       ...(write && { url: scope.url }) };
     let result: unknown;
     // The top frame checks its own document key, so a message can never reach a later page.
@@ -165,11 +165,15 @@ export function browserExecutor(scope: Scope, signal: AbortSignal, policy: Polic
       const activates = action.tool === 'click' || (action.tool === 'press' && ['Enter', 'Space'].includes(action.key));
       // Enter in a text field submits it; anywhere else it activates the control itself.
       const risk = target.role === 'textbox' ? (enters ? target.submitRisk ?? 'commit' : 'none') : activates ? target.risk : 'none';
-      automatic = !resumeFill(goal) && mayActivate(goal, risk, target.paymentPage) &&
+      // Details drawn from a resume are personal, so only words the user wrote in this chat skip the review.
+      const entered = action.tool === 'type' ? action.text : action.tool === 'select' ? '' : undefined;
+      const unasked = resume === 'text' && entered !== undefined && !(entered.trim() && quotes([said], entered));
+      automatic = resume !== 'facts' && !unasked && mayActivate(goal, risk, target.paymentPage) &&
         !(action.tool === 'type' && privateText(action.text, said, memories, preferences));
       text = `${origin}\n${action.tool === 'click' ? 'Click' : 'Replace text in'}: ${target.label}`;
       if (action.tool === 'press') text = `${origin}\nPress ${action.key} on: ${target.label}`;
       if (action.tool === 'type') text += `\nText: ${JSON.stringify(action.text)}${action.submit ? '\nThen press Enter' : ''}`;
+      if (unasked && entered && !quotes(memories, entered)) text += '\nNot found word for word in your resume. Check it first.';
       if (action.tool === 'select') {
         const option = target.options?.find(item => item.index === action.index);
         if (!option) throw new StaleTarget('Option unavailable');

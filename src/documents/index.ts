@@ -165,7 +165,7 @@ export async function setDocumentSharing(id: string, share: boolean): Promise<vo
   const search = tx.objectStore('search');
   await Promise.all([
     parts && !info.USERINFO ? search.put(indexTerms(parts), id) : search.delete(id),
-    documents.put({ ...info, share: !!parts, sharingRevision: parts && info.USERINFO ? crypto.randomUUID() : undefined }, id), tx.done,
+    documents.put({ ...info, share: !!parts, sharingRevision: parts ? crypto.randomUUID() : undefined }, id), tx.done,
   ]);
 }
 
@@ -173,6 +173,10 @@ export async function documentText(id: string) {
   const parts = await (await database()).get('excerpts', id);
   if (!parts) throw Error('No saved text for this document.');
   return parts.join('\n\n');
+}
+
+export async function documentParts(id: string) {
+  return (await database()).get('excerpts', id);
 }
 
 export async function documentExcerpts(query: string): Promise<string[]> {

@@ -12,6 +12,7 @@ import { browserExecutor, StaleTarget, TaskError, UncertainEffect, type Scope } 
 import { AccountError } from '../providers/accounts';
 import { BudgetError } from '../providers/budget';
 import { matchesFact, profileGrant, resumeFill } from '../documents/profile';
+import { resumeRequest, type ResumeMode } from '../documents/resume';
 import { listDocuments } from '../documents';
 import { readDocuments, DocumentReadError } from '../documents/retry';
 import { getPolicy, learningScope, type LearningScope } from '../settings/learning';
@@ -34,6 +35,8 @@ type Pending = Planned & Progress & { captcha?: boolean; expired?: boolean };
 type Task = {
   start: AgentStart;
   goal: string;
+  // The goal, with the earlier message a short follow-up refers to.
+  request: string;
   scope: Scope;
   context: Context;
   abort: AbortController;
@@ -45,6 +48,7 @@ type Task = {
   learning?: LearningScope;
   requestedTab?: string;
   resumeGrant?: string;
+  resume?: ResumeMode;
   stopped?: boolean;
   failures: number;
   // The model's choice for the pages that follow, from read with keep.
@@ -104,7 +108,7 @@ function executorFor(task: Task) {
   const { start, scope, abort, context, privateTab } = task;
   const said = start.messages.filter(m => m.role === 'user').map(m => m.content).join('\n');
   return browserExecutor(scope, abort.signal, { goal: privateTab ? '' : task.goal, said, memories: context.memories, preferences: [...context.preferences ?? [], ...context.instructions?.split('\n').filter(line => line.trim()) ?? []],
-    suspicious: doubtful(context), screen: !!task.screen && task.screen === new URL(scope.url).origin, links: controls(context).flatMap(e => e.url ?? []) }, start.taskId);
+    resume: task.resume, suspicious: doubtful(context), screen: !!task.screen && task.screen === new URL(scope.url).origin, links: controls(context).flatMap(e => e.url ?? []) }, start.taskId);
 }
 
 function move(task: Task, tabId: number) {
@@ -213,11 +217,15 @@ async function act(task: Task, pending: Pending, answer?: string): Promise<Agent
   }
   if (prompt && !prompt.automatic && !answer?.trim()) throw new Error('Missing answer');
   // A queued write or an approval can outlive the document's sharing grant.
-  if (resumeFill(task.goal) && action.tool === 'type') {
+  if (task.resume === 'facts' && action.tool === 'type') {
     const profiles = await readDocuments(listDocuments, task.abort.signal);
     if (task.privateTab || !label || !task.resumeGrant || task.resumeGrant !== profileGrant(profiles) || !matchesFact(profiles, label, action.text)) {
       throw new TaskError('No matching shared resume fact. Review Documents and check the remaining fields.');
     }
+  }
+  if (task.resume === 'text' && task.resumeGrant && ['type', 'select'].includes(action.tool)) {
+    const known = await relevantMemories(task.request, [], task.abort.signal);
+    if (known.grant !== task.resumeGrant) throw new TaskError('Resume sharing changed. Review Documents before starting again.');
   }
   if (pending.expired) throw new TaskError('Approval expired when you switched tabs. Review the page before starting again.');
   await checkpoint(task, `before:${action.tool}`);
@@ -276,7 +284,7 @@ async function act(task: Task, pending: Pending, answer?: string): Promise<Agent
       }
       // The picture shows the page as it was.
       if (!['ask','todos','tabs','read','read_pages'].includes(action.tool)) context.screenshot = undefined;
-      if (target?.failed && resumeFill(task.goal) && action.tool === 'type') {
+      if (target?.failed && task.resume === 'facts' && action.tool === 'type') {
         throw new TaskError('Could not verify the reviewed resume field. Check it before trying again.');
       }
       if (target?.failed || action.tool === 'tabs') task.queue = [];
@@ -298,7 +306,7 @@ async function act(task: Task, pending: Pending, answer?: string): Promise<Agent
   }
   if (task.failures >= maxFailures) throw new TaskError('Several steps in a row did not work on this page. Check it before continuing.');
   // A later request must not replay personal values from a revoked document via step history.
-  const recorded = resumeFill(task.goal) && action.tool === 'type' ? { ...action, text: '[reviewed field]' } : action;
+  const recorded = task.resume && action.tool === 'type' ? { ...action, text: '[reviewed field]' } : action;
   context.steps.push({ action: recorded, id, label, result });
   if (action.tool === 'todos') task.todos = action.items;
   if (action.tool === 'ask' && answer) {
@@ -351,7 +359,7 @@ async function decide(task: Task, settings: NonNullable<Awaited<ReturnType<typeo
   // correction. Never resend a snapshot that no longer matches local grants.
   const provider = agentProvider(settings, async () => {
     if (!context.memories.length && !context.preferences?.length) return;
-    const current = await relevantMemories(task.goal, labels, signal);
+    const current = await relevantMemories(task.request, labels, signal);
     if (current.grant !== task.resumeGrant || JSON.stringify(current.memories) !== JSON.stringify(context.memories) ||
         JSON.stringify(current.preferences) !== JSON.stringify(context.preferences)) {
       throw new TaskError('Shared knowledge changed. Review it before starting again.');
@@ -430,7 +438,7 @@ async function plan(task: Task): Promise<AgentReply | Pending> {
     await checkpoint(task, 'deciding');
     const suspicious = doubtful(context);
     // Local planning only starts a task. After any failure the model takes over with the evidence.
-    const local = start.browserMode && !task.privateTab && !suspicious && !context.screenshot && !task.failures &&
+    const local = start.browserMode && !resumeFill(task.request) && !task.privateTab && !suspicious && !context.screenshot && !task.failures &&
       !task.queue.length;
     context.canCapture = start.browserMode && !task.privateTab && !task.blind &&
       modelSupport(settings.baseUrl, settings.chatMetadata ?? { id: settings.model }, 'imageInput')?.supported !== false;
@@ -445,11 +453,12 @@ async function plan(task: Task): Promise<AgentReply | Pending> {
         'requested' in lastStep.result ? lastStep.action : undefined;
       const labels = suspicious ? [] : controls(context).filter(e => !e.filled && e.role === 'textbox').map(e => e.label);
       const [known, tabs, instructions, skills, policy] = await Promise.all([
-        task.privateTab ? { preferences: [], memories: [], grant: undefined } : relevantMemories(task.goal, labels, signal),
+        task.privateTab ? { preferences: [], memories: [], grant: undefined, mode: undefined } : relevantMemories(task.request, labels, signal),
         start.browserMode && !task.privateTab && (!lastStep || lookup) ? executorFor(task).recentTabs(lookup) : undefined,
         getInstructions(), getSkills(), getPolicy().catch(() => undefined),
       ]);
       task.resumeGrant = known.grant;
+      task.resume = known.mode;
       context.personality = policy?.personality;
       context.instructions = instructions;
       context.skills = relevantSkills(skills, task.goal, start.browserMode ? scope.url : undefined);
@@ -475,7 +484,7 @@ async function plan(task: Task): Promise<AgentReply | Pending> {
     }
     const { action, id } = decision;
     const label = decision.label ?? ('id' in action ? controls(context).find(e => e.id === action.id)?.label : undefined);
-    if (resumeFill(task.goal)) {
+    if (task.resume === 'facts') {
       if (action.tool === 'type') {
         if (action.submit || !label || !context.memories.some(item =>
             item.toLowerCase() === `${label.replace(/[ *:]+$/, '')}: ${action.text}`.toLowerCase())) {
@@ -621,9 +630,11 @@ export function installAgent() {
   }
   function begin(start: AgentStart, scope: Scope, privateTab: boolean, item?: Continuation): Task {
     const deadline = item?.deadline ?? Date.now() + taskMs;
+    const messages = item?.messages ?? start.messages;
+    const goal = item?.goal ?? start.messages.at(-1)!.content;
     const task: Task = { start, scope, privateTab, abort: new AbortController(), todos: [], queue: [],
       failures: 0, acted: Date.now(), deadline,
-      goal: item?.goal ?? start.messages.at(-1)!.content,
+      goal, request: resumeRequest(goal, messages.filter(m => m.role === 'user').map(m => m.content)),
       context: item ? resumedContext(item)
         : { messages: start.messages, browserMode: start.browserMode, steps: [], memories: [] } };
     tasks.set(scope.tabId, task);
